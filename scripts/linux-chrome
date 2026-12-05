@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+runtime="$HOME/.local/share/quick-summary-youtube"
+browser="$runtime/browser/opt/google/chrome/chrome"
+if [ -d "$runtime/libraries" ]; then
+    export LD_LIBRARY_PATH="$runtime/libraries/usr/lib/x86_64-linux-gnu"
+    export FONTCONFIG_FILE="$runtime/fonts.conf"
+fi
+exec "$browser" "$@"

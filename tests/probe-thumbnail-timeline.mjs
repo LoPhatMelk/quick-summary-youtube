@@ -9,11 +9,17 @@ try {
   const p=await page(chrome,'https://www.youtube.com/results?search_query=me+at+the+zoo+jawed');
   await p.command('Emulation.setDeviceMetricsOverride',{width:1320,height:980,deviceScaleFactor:1,mobile:false});
   await chrome.send('Target.activateTarget',{targetId:p.targetId});
-  await setTimeout(2100);
-  const point=await p.evaluate(`(() => {
-    const r=document.querySelector('a#thumbnail[href*="RD_Jwka9NaY"]').getBoundingClientRect();
-    return {x:r.left+r.width/2,y:r.top+r.height/2};
-  })()`);
+  let point;
+  for(let attempt=0;attempt<66&&!point;attempt++){
+    await setTimeout(180);
+    point=await p.evaluate(`(() => {
+      const anchor=document.querySelector('a#thumbnail[href*="RD_Jwka9NaY"]');
+      if(!anchor?.closest('ytd-video-renderer')?.data?.inlinePlaybackEndpoint)return null;
+      const r=anchor.getBoundingClientRect();
+      return r.width ? {x:r.left+r.width/2,y:r.top+r.height/2} : null;
+    })()`);
+  }
+  assert.ok(point,'YouTube did not render the test thumbnail with a native preview endpoint');
   const move=point=>p.command('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
   const click=async point=>{
     await p.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});

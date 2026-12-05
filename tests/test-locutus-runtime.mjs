@@ -40,7 +40,7 @@ try {
   if (api.ai !== "available") {
     await panel.evaluate('document.getElementById("status-action").click(); true');
     let result;
-    for (let attempt = 0; attempt < 150; attempt++) {
+    for (let attempt = 0; attempt < 240; attempt++) {
       await setTimeout(1800);
       result = await panel.evaluate(`(async () => {
         const { modelAvailability } = await import(chrome.runtime.getURL("model.js"));
@@ -55,7 +55,7 @@ try {
 
   const result = await panel.evaluate(`(async () => {
     const { createModel, analyze } = await import(chrome.runtime.getURL("model.js"));
-    const session = await createModel();
+    const session = await createModel(AbortSignal.timeout(100_000));
     try {
       return await analyze(session, "Me at the zoo", [
         { seconds: 1, text: "All right, so here we are, in front of the elephants." },
@@ -66,4 +66,23 @@ try {
   assert.ok(result.summary.length > 20);
   console.log("On-device inference", { verdict: result.verdict, recapCharacters: result.summary.length });
   assert.ok(caption.status === "ok" && caption.rows > 0, "The real caption workflow must pass before Windows cleanup.");
+  await panel.evaluate(`(async () => {
+    const { id: windowId } = await chrome.windows.getCurrent();
+    const request = { id: "jNQXAC9IVRw", windowId, requestId: crypto.randomUUID() };
+    await chrome.storage.session.set({ ["queue:" + windowId]: [request] });
+  })()`);
+  let recap;
+  for (let attempt = 0; attempt < 90; attempt++) {
+    await setTimeout(650);
+    recap = await panel.evaluate(`(async () => {
+      const { id } = await chrome.windows.getCurrent();
+      const key = "queue:" + id;
+      const { [key]: queue } = await chrome.storage.session.get(key);
+      const result = queue?.[0]?.result;
+      return result ? { title: result.title, verdict: result.verdict, characters: result.summary.length } : null;
+    })()`);
+    if (recap) break;
+  }
+  assert.ok(recap?.characters > 20, "The panel must generate and save a recap from live captions.");
+  console.log("End-to-end YouTube recap", recap);
 } finally { await chrome.close(); }
