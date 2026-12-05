@@ -1,0 +1,146 @@
+import { videoId, watchUrl } from "./video.js";
+import { readTranscript } from "./transcript.js";
+
+const youtube = "https://www.youtube.com/*";
+const menuId = "quick-summary";
+const requests = new Map();
+const queueWrites = new Map();
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: menuId,
+      title: "Quick Summary",
+      contexts: ["link"],
+      documentUrlPatterns: [youtube],
+      targetUrlPatterns: [
+        "https://www.youtube.com/watch*",
+        "https://www.youtube.com/shorts/*",
+        "https://www.youtube.com/live/*",
+        "https://youtu.be/*"
+      ]
+    });
+  });
+});
+
+function writeQueue(windowId, update) {
+  const key = "queue:" + windowId;
+  const previous = queueWrites.get(windowId) ?? Promise.resolve();
+  const write = previous.catch(() => {}).then(async () => {
+    const stored = await chrome.storage.session.get(key);
+    const queue = stored[key] ?? [];
+    const updated = update(queue);
+    if (updated !== queue) await chrome.storage.session.set({ [key]: updated });
+  });
+  queueWrites.set(windowId, write);
+  const clear = () => {
+    if (queueWrites.get(windowId) === write) queueWrites.delete(windowId);
+  };
+  write.then(clear, clear);
+  return write;
+}
+
+function openSummary(tab, id) {
+  if (!Number.isInteger(tab?.windowId) || tab.windowId < 0) return;
+
+  // Open while Chrome still has the menu or toolbar user gesture.
+  const opened = chrome.sidePanel.open({ windowId: tab.windowId }).catch((error) => {
+    console.warn(error);
+  });
+  if (!id) return opened;
+
+  const request = { id, windowId: tab.windowId, requestId: crypto.randomUUID() };
+  const queued = writeQueue(tab.windowId, (queue) => (
+    queue.some((entry) => entry.id === id) ? queue : [...queue, request]
+  ));
+  return Promise.all([opened, queued]);
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === menuId) openSummary(tab, videoId(info.linkUrl))?.catch(console.error);
+});
+
+chrome.action.onClicked.addListener((tab) => {
+  openSummary(tab, videoId(tab.url))?.catch(console.error);
+});
+
+chrome.windows.onRemoved.addListener((id) => {
+  for (const [key, request] of requests) {
+    if (key.startsWith(id + ":")) request.controller.abort();
+  }
+  (queueWrites.get(id) ?? Promise.resolve()).finally(() => (
+    chrome.storage.session.remove(["queue:" + id, "request:" + id, "result:" + id])
+  )).catch(console.error);
+});
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.url !== chrome.runtime.getURL("panel.html")) return;
+  const { type, request, result } = message ?? {};
+  if (!request || !videoId(watchUrl(request.id)) || !Number.isInteger(request.windowId)) return;
+  const { id, windowId, requestId } = request;
+  const matches = (entry) => entry.id === id && entry.requestId === requestId;
+  const key = windowId + ":" + id + ":" + (requestId ?? "");
+
+  if (type === "dismiss-summary") {
+    writeQueue(windowId, (queue) => queue.filter((entry) => !matches(entry))).then(() => {
+      requests.get(key)?.controller.abort();
+      sendResponse(true);
+    }, () => sendResponse(false));
+    return true;
+  }
+  if (type === "save-summary") {
+    if (result?.id !== id) return;
+    writeQueue(windowId, (queue) => queue.map((entry) => (
+      matches(entry) ? { ...entry, result } : entry
+    ))).then(() => sendResponse(true), () => sendResponse(false));
+    return true;
+  }
+
+  if (type !== "get-transcript") return;
+  const previous = requests.get(key);
+  if (previous) {
+    previous.result.then(sendResponse);
+    return true;
+  }
+
+  const controller = new AbortController();
+  const transcript = fetchTranscript(request, controller.signal)
+    .catch(() => ({ status: "transcript-error" }))
+    .finally(() => requests.delete(key));
+  requests.set(key, { controller, result: transcript });
+  transcript.then(sendResponse);
+  return true;
+});
+
+async function fetchTranscript(request, signal) {
+  const tab = await chrome.tabs.create({ windowId: request.windowId, active: false, url: "about:blank" });
+  const close = () => chrome.tabs.remove(tab.id).catch(() => {});
+  signal.addEventListener("abort", close, { once: true });
+  try {
+    signal.throwIfAborted();
+    const url = new URL(watchUrl(request.id));
+    url.searchParams.set("hl", "en");
+    await chrome.tabs.update(tab.id, { muted: true, url: url.href });
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      signal.throwIfAborted();
+      const current = await chrome.tabs.get(tab.id);
+      if (videoId(current.url) === request.id) {
+        const [entry] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          injectImmediately: true,
+          func: readTranscript,
+          args: [request.id]
+        });
+        return entry?.result ?? { status: "transcript-error" };
+      }
+      if (current.url?.startsWith("https://consent.youtube.com/")) return { status: "consent" };
+      await delay(120);
+    }
+    return { status: "unavailable" };
+  } finally {
+    signal.removeEventListener("abort", close);
+    await close();
+  }
+}

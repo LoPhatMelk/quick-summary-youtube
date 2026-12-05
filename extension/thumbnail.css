@@ -1,0 +1,71 @@
+a[data-quick-summary-next] {
+  position: relative;
+}
+
+:is(a, ytd-video-preview)[data-quick-summary-next]::after {
+  content: attr(data-quick-summary-next);
+  position: absolute;
+  z-index: 20;
+  top: 7px;
+  left: 7px;
+  max-width: calc(100% - 14px);
+  padding: 4px 7px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #d6f77d;
+  color: #222914;
+  font: 650 12px/1.2 system-ui, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+ytd-video-preview .quick-summary-preview-actions {
+  position: absolute;
+  z-index: 21;
+  top: 36px;
+  left: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100% - 14px);
+}
+
+ytd-video-preview .quick-summary-preview-actions > :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 64px;
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid #ffffff70;
+  border-radius: 5px;
+  background: #141414ef;
+  color: white;
+  font: 650 15px/1.2 system-ui, sans-serif;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+ytd-video-preview .quick-summary-preview-actions > :is(button, a):focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+ytd-video-preview:fullscreen {
+  background: black;
+  border-radius: 0;
+}
+
+/* The inline player crops to fill a thumbnail. Fit the entire frame in full screen. */
+ytd-video-preview:fullscreen :is(.ytdVideoPreviewPlayerContainer, .html5-video-container, video) {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+ytd-video-preview:fullscreen video {
+  object-fit: contain !important;
+}

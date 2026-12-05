@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quick Summary</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <img src="icons/48.png" alt="" width="38" height="38">
+      <h1>Quick Summary</h1>
+    </header>
+
+    <section class="status" id="status" aria-labelledby="status-title">
+      <div role="status">
+        <h2 id="status-title">Pick a video</h2>
+        <p id="status-text">Right-click a YouTube thumbnail and choose Quick Summary.</p>
+      </div>
+      <progress id="progress" max="1" aria-label="AI model download progress" hidden></progress>
+      <button type="button" id="status-action" hidden>Set up AI</button>
+    </section>
+
+    <section class="queue" id="queue" aria-label="Video summaries"></section>
+    <template id="card">
+      <article class="card">
+        <header class="card-header">
+          <h2 class="video-title" data-field="title"></h2>
+          <button class="dismiss" type="button" data-field="dismiss" aria-label="Dismiss summary" title="Dismiss summary">×</button>
+        </header>
+        <p class="dismiss-error" data-field="dismiss-error" role="status" hidden>Couldn’t dismiss this summary. Try again.</p>
+        <p class="job-status" data-field="status" role="status">
+          <span class="spinner" data-field="spinner" hidden aria-hidden="true"></span>
+          <span data-field="status-text">Queued</span>
+        </p>
+        <p class="summary" data-field="summary" hidden></p>
+        <div class="verdict" data-field="verdict-block" hidden>
+          <h3>Title match</h3>
+          <p class="badge" data-field="verdict"></p>
+          <p class="reason" data-field="reason"></p>
+        </div>
+        <div class="result-actions" data-field="actions" hidden>
+          <button type="button" data-field="retry" hidden>Try again</button>
+          <a class="button" data-field="jump" target="_blank" rel="noopener" hidden></a>
+          <a class="secondary-link" data-field="video" target="_blank" rel="noopener">Open video</a>
+        </div>
+        <p class="source" data-field="source" hidden></p>
+      </article>
+    </template>
+  </main>
+</body>
+</html>
