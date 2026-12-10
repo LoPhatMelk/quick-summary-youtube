@@ -85,17 +85,28 @@
 
       const play = () => media.play().catch(() => {});
       const soundReadyAt = performance.now() + 250;
-      const enableSound = () => {
-        if (performance.now() < soundReadyAt || media.paused ||
-            media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
-            (current.short && media.currentTime < 0.25)) return;
-        media.dispatchEvent(new Event("quick-summary-enable-preview-sound", { bubbles: true }));
-        if (!current.short || !media.muted || media.currentTime >= 1) {
-          media.removeEventListener("timeupdate", enableSound);
-        }
+      const stopAutomaticSound = () => player.removeEventListener("timeupdate", enableSound, true);
+      const enableSound = ({ target: video }) => {
+        if (!(video instanceof HTMLVideoElement) || performance.now() < soundReadyAt || video.paused ||
+            video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+        if (current.short && (!video.muted || video.currentTime < 0.25 || video.currentTime > 2.5)) return;
+        if (!current.short) stopAutomaticSound();
+        video.dispatchEvent(new Event("quick-summary-enable-preview-sound", { bubbles: true }));
       };
-      // Shorts can apply the native mute setting after buffering the first frame.
-      media.addEventListener("timeupdate", enableSound, { signal });
+      // Shorts can reapply the native mute setting or replace the media as playback starts.
+      player.addEventListener("timeupdate", enableSound, { capture: true, signal });
+      if (current.short) {
+        player.addEventListener("click", (event) => {
+          if (event.target instanceof Element && event.target.closest(".ytmMuteButtonButton, .ytp-mute-button")) {
+            stopAutomaticSound();
+          }
+        }, { capture: true, signal });
+        window.addEventListener("keydown", (event) => {
+          if (event.key.toLowerCase() === "m" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+            stopAutomaticSound();
+          }
+        }, { capture: true, signal });
+      }
       if (media.paused) play();
 
       // Chrome may pause a muted video when its tab becomes hidden.

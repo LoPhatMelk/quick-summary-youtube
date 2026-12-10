@@ -79,7 +79,21 @@ try {
   await pause(1250);
   assert.equal((await read()).visible, false, "Hover alone must leave Shorts idle.");
 
+  await feed.evaluate(`(() => {
+    const applyLateMute = (event) => {
+      const video = event.target;
+      if (!(video instanceof HTMLVideoElement) || !video.closest("ytd-video-preview[data-quick-summary-next]") ||
+          video.muted || video.currentTime < 0.55) return;
+      document.removeEventListener("timeupdate", applyLateMute, true);
+      video.muted = true;
+      document.documentElement.dataset.testLateMute = "applied";
+    };
+    document.addEventListener("timeupdate", applyLateMute, true);
+    return true;
+  })()`);
   await click(firstPoint);
+  await waitFor(() => feed.evaluate('document.documentElement.dataset.testLateMute'),
+    value => value === "applied", "The test must apply a late native mute after playback starts.");
   const started = await playing(first);
   assert.equal(started.url, url);
 

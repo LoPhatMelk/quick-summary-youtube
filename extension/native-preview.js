@@ -35,7 +35,7 @@
     if (!(media instanceof HTMLVideoElement) || !media.closest("ytd-video-preview")) return;
     const player = media.closest("#inline-preview-player");
     if (typeof player?.unMute === "function") player.unMute();
-    else media.muted = false;
+    if (media.muted) media.muted = false;
   });
 
   // This script runs on the page so it can read the preview command YouTube gave the clicked card.
