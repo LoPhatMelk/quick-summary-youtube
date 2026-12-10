@@ -10,7 +10,7 @@
     "a.ytd-reel-item-renderer[href]"
   ].join(", ");
   const cards = "ytd-video-renderer, ytd-rich-grid-media, yt-lockup-view-model, " +
-    "ytm-shorts-lockup-view-model, ytd-reel-item-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer";
+    "ytm-shorts-lockup-view-model, yt-shorts-lockup-view-model, ytd-reel-item-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer";
   const hoverLink = "a.ytdVideoPreviewMediaContainerLink[href]";
   const timeline = ".ytPlayerProgressBarHost, .ytp-progress-bar-container";
   const nextAttribute = "data-quick-summary-next";
@@ -87,11 +87,14 @@
       const soundReadyAt = performance.now() + 250;
       const enableSound = () => {
         if (performance.now() < soundReadyAt || media.paused ||
-            media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
-        media.removeEventListener("timeupdate", enableSound);
+            media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+            (current.short && media.currentTime < 0.25)) return;
         media.dispatchEvent(new Event("quick-summary-enable-preview-sound", { bubbles: true }));
+        if (!current.short || !media.muted || media.currentTime >= 1) {
+          media.removeEventListener("timeupdate", enableSound);
+        }
       };
-      // YouTube applies the hover player's mute setting during startup.
+      // Shorts can apply the native mute setting after buffering the first frame.
       media.addEventListener("timeupdate", enableSound, { signal });
       if (media.paused) play();
 
@@ -121,13 +124,20 @@
   function openPreview(anchor, id) {
     closePreview();
     const card = anchor.closest("ytd-rich-item-renderer") ?? anchor.closest(cards) ?? anchor;
-    const current = { anchor, id, card };
+    const url = new URL(anchor.href);
+    const short = url.origin === location.origin && url.pathname.startsWith("/shorts/");
+    const current = { anchor, id, card, short };
     preview = current;
     const accepted = !anchor.dispatchEvent(new Event("quick-summary-play-thumbnail", {
       bubbles: true,
       cancelable: true
     }));
     if (!accepted) {
+      if (short) {
+        current.unavailable = true;
+        anchor.dataset.quickSummaryNext = "Preview unavailable";
+        return true;
+      }
       closePreview();
       return false;
     }
@@ -140,7 +150,7 @@
       clearInterval(current.timer);
       current.unavailable = true;
       document.dispatchEvent(new Event("quick-summary-release-thumbnail"));
-      anchor.dataset.quickSummaryNext = "Preview unavailable · click to open";
+      anchor.dataset.quickSummaryNext = short ? "Preview unavailable" : "Preview unavailable · click to open";
     }, 100);
     return true;
   }
@@ -172,7 +182,7 @@
     const current = preview;
     // The inline player sits above the thumbnail and remains clickable in full screen.
     if (current?.id === id && (current.anchor === clicked || clicked.matches(hoverLink))) {
-      if (!current.unavailable) {
+      if (!current.unavailable || current.short) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }

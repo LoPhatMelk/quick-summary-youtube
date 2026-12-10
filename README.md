@@ -1,0 +1,11 @@
+# Quick Summary for YouTube
+
+Quick Summary plays YouTube videos and Shorts inside their thumbnails. Right-click a thumbnail to get a caption-based recap and a title match verdict in the Chrome side panel.
+
+## Install from source
+
+Open `chrome://extensions`, turn on **Developer mode**, and use **Load unpacked** to select the `extension` directory. See the [extension guide](extension/README.md) for controls and Chrome requirements.
+
+## Build a ZIP
+
+Run `python3 scripts/package.py` from the repository root. The package is written to `dist/Quick Summary.zip`.

@@ -44,27 +44,33 @@
     const anchor = event.target;
     if (!(anchor instanceof HTMLAnchorElement)) return;
     const url = new URL(anchor.href);
-    if (url.origin !== location.origin || url.pathname !== "/watch") return;
-    const id = url.searchParams.get("v");
+    if (url.origin !== location.origin) return;
+    const shortId = url.pathname.match(/^\/shorts\/([\w-]{11})\/?$/)?.[1];
+    const id = shortId ?? (url.pathname === "/watch" ? url.searchParams.get("v") : null);
     if (!/^[\w-]{11}$/.test(id ?? "")) return;
 
+    const shortRenderer = shortId && anchor.closest("ytm-shorts-lockup-view-model, yt-shorts-lockup-view-model, ytd-reel-item-renderer");
     const legacy = anchor.closest("ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-rich-grid-media");
     const rich = anchor.closest("ytd-rich-item-renderer");
-    const data = legacy?.data;
+    const data = (shortRenderer || legacy)?.data;
     const lockup = rich?.data?.content?.lockupViewModel;
-    const controls = lockup?.itemPlayback?.inlinePlayerData;
-    const mediaRenderer = data?.inlinePlaybackEndpoint ? legacy : rich ?? legacy;
+    const controls = data?.inlinePlayerData ?? lockup?.itemPlayback?.inlinePlayerData;
+    const mediaRenderer = shortRenderer || (data?.inlinePlaybackEndpoint ? legacy : rich ?? legacy);
     if (!mediaRenderer) return;
 
     const inlinePlaybackEndpoint = data?.inlinePlaybackEndpoint ?? controls?.onVisible?.innertubeCommand;
-    const navigationEndpoint = data?.navigationEndpoint ?? controls?.onSelect?.innertubeCommand;
-    if (inlinePlaybackEndpoint?.watchEndpoint?.videoId !== id || navigationEndpoint?.watchEndpoint?.videoId !== id) return;
+    const navigationEndpoint = data?.navigationEndpoint ??
+      (shortId ? data?.onTap?.innertubeCommand : controls?.onSelect?.innertubeCommand);
+    const navigationVideoId = (shortId ? navigationEndpoint?.reelWatchEndpoint : navigationEndpoint?.watchEndpoint)?.videoId;
+    if (inlinePlaybackEndpoint?.watchEndpoint?.videoId !== id || navigationVideoId !== id) return;
 
     event.preventDefault();
     pinnedRenderer = mediaRenderer;
 
-    const thumbnail = anchor.closest("ytd-thumbnail") ?? anchor;
-    const accessibilityText = lockup?.rendererContext?.accessibilityContext?.label ??
+    const thumbnail = shortRenderer
+      ? anchor.querySelector(".shortsLockupViewModelHostThumbnailParentContainer") ?? anchor
+      : anchor.closest("ytd-thumbnail") ?? anchor;
+    const accessibilityText = data?.accessibilityText ?? lockup?.rendererContext?.accessibilityContext?.label ??
       anchor.getAttribute("aria-label") ?? mediaRenderer.querySelector("#video-title")?.getAttribute("aria-label") ?? "";
     requestedOpen = new CustomEvent("yt-action", {
       bubbles: true,

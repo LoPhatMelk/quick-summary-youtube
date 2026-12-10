@@ -6,7 +6,7 @@ Quick Summary reads YouTube captions and gives you a recap with key details, a v
 
 1. Extract the ZIP to a folder you plan to keep. Open `chrome://extensions` in Chrome and turn on **Developer mode**.
 2. Click **Load unpacked** and select the extracted **Quick Summary** folder that contains `manifest.json`.
-3. Open or refresh YouTube. Click a thumbnail to play it in place, and click again to stop. Select **Full screen** to expand the preview or **Open video** to go to the normal YouTube watch page. To get a recap, right-click a thumbnail or video title and choose **Quick Summary**.
+3. Open or refresh YouTube. Click a video or Shorts thumbnail to play it in place, and click again to stop. Select **Full screen** to expand the preview or **Open video** to go to the normal YouTube watch page. To get a recap, right-click a thumbnail or video title and choose **Quick Summary**.
 4. If the panel shows **Set up AI**, click it once. Keep the panel open while Chrome downloads its on-device model.
 
 ## What the extension uses

@@ -1,0 +1,120 @@
+
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
+import { launch, page } from "./chrome-test.mjs";
+
+const selector = 'ytm-shorts-lockup-view-model a.shortsLockupViewModelHostEndpoint[href^="/shorts/"]';
+
+async function waitFor(read, condition, message, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  let state;
+  do {
+    state = await read();
+    if (condition(state)) return state;
+    await pause(175);
+  } while (Date.now() < deadline);
+  assert.fail(message + " " + JSON.stringify(state));
+}
+
+const chrome = await launch();
+try {
+  await chrome.send("Extensions.loadUnpacked", { path: resolve(process.argv[2] ?? "extension") });
+  const feed = await page(chrome, "https://www.youtube.com/results?search_query=shorts+wildlife");
+  await feed.command("Emulation.setDeviceMetricsOverride", {
+    width: 1340, height: 980, deviceScaleFactor: 1, mobile: false
+  });
+  await chrome.send("Target.activateTarget", { targetId: feed.targetId });
+
+  const [first, second] = await waitFor(
+    () => feed.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})]
+      .filter(anchor => anchor.parentElement.data?.inlinePlayerData && anchor.getBoundingClientRect().height > 140)
+      .map(anchor => anchor.getAttribute("href"))`),
+    paths => paths.length >= 2, "YouTube must render two Shorts with native inline endpoints.", 25000
+  );
+  const url = await feed.evaluate("location.href");
+
+  const point = path => feed.evaluate(`(() => {
+    const anchor = [...document.querySelectorAll(${JSON.stringify(selector)})]
+      .find(link => link.getAttribute("href") === ${JSON.stringify(path)});
+    anchor.scrollIntoView({ block: "center", inline: "center" });
+    const { x, y, width, height } = anchor.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  })()`);
+  const move = point => feed.command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+  const click = async point => {
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await feed.command("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...point });
+    }
+  };
+  const read = () => feed.evaluate(`(() => {
+    const preview = document.querySelector("ytd-video-preview");
+    const media = preview?.querySelector("video");
+    const link = preview?.querySelector("a.ytdVideoPreviewMediaContainerLink");
+    const source = [...document.querySelectorAll(${JSON.stringify(selector)})]
+      .find(anchor => anchor.getAttribute("href") === link?.getAttribute("href"));
+    const bounds = preview?.getBoundingClientRect();
+    const thumbnail = source?.getBoundingClientRect();
+    return {
+      url: location.href,
+      visible: preview?.checkVisibility() ?? false,
+      path: link?.getAttribute("href"),
+      marker: preview?.dataset.quickSummaryNext,
+      playing: !!media && !media.paused,
+      time: media?.currentTime,
+      muted: media?.muted,
+      volume: media?.volume,
+      audioBytes: media?.webkitAudioDecodedByteCount,
+      fitsThumbnail: !!thumbnail && ["left", "top", "width", "height"]
+        .every(key => Math.abs(bounds[key] - thumbnail[key]) < 2)
+    };
+  })()`);
+  const playing = path => waitFor(read, state => (
+    state.visible && state.playing && state.fitsThumbnail && state.path === path &&
+    state.marker && state.muted === false && state.volume > 0 && state.audioBytes > 0 && state.time > 0.35
+  ), "Short must play inside its thumbnail with audio.");
+
+  const firstPoint = await point(first);
+  await move(firstPoint);
+  await pause(1250);
+  assert.equal((await read()).visible, false, "Hover alone must leave Shorts idle.");
+
+  await click(firstPoint);
+  const started = await playing(first);
+  assert.equal(started.url, url);
+
+  await move({ x: 24, y: 115 });
+  const background = await page(chrome, "about:blank");
+  await chrome.send("Target.activateTarget", { targetId: background.targetId });
+  await waitFor(read, state => (
+    state.path === first && state.playing && state.muted === false && state.time > started.time + 0.4
+  ), "The Short must keep playing when the pointer leaves and another tab is active.");
+  await chrome.send("Target.activateTarget", { targetId: feed.targetId });
+
+  await move(firstPoint);
+  await click(firstPoint);
+  await waitFor(read, state => !state.visible && !state.playing, "The second click must stop the Short.");
+  await pause(1200);
+  const stopped = await read();
+  assert.equal(stopped.visible, false, "Keeping the pointer on the thumbnail must leave the Short stopped.");
+  assert.equal(stopped.url, url);
+  console.log("Shorts play with decoded audio and stop in place. Hovering and switching tabs behaved as expected.");
+
+  await click(await point(second));
+  await playing(second);
+  await click(await point(first));
+  assert.equal((await playing(first)).url, url);
+  assert.equal(await feed.evaluate('document.querySelectorAll("a[data-quick-summary-next]").length'), 1);
+
+  const open = await feed.evaluate(`(() => {
+    const button = document.querySelector(".quick-summary-open-video");
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  })()`);
+  await click(open);
+  await waitFor(() => feed.evaluate("location.pathname"), path => path === new URL(first, url).pathname,
+    "Open video must go to the regular Shorts page.");
+  console.log("Clicking another Short replaces the preview. Open video opens the standard Shorts page.");
+} finally {
+  await chrome.close();
+}
