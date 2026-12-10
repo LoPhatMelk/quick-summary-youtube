@@ -1,0 +1,21 @@
+# Privacy Policy for Quick Summary for YouTube
+
+Effective December 10, 2026.
+
+## Information the extension uses
+
+Quick Summary reads the YouTube link or video identifier you select. For a requested recap, it also reads the video's title, available captions, and caption timestamps. It uses this information to preview the selected video, write a recap, assess the title, and identify a relevant timestamp when the captions support one.
+
+## Processing and storage
+
+Chrome's built-in AI processes the title and captions on your device. Chrome may download the on-device model during setup. The extension keeps its pending recap requests and results in Chrome's session storage. You can remove a result with the × on its card. Recaps are cleared when the browser session ends.
+
+When you request a recap, the extension opens a muted background YouTube tab to read available captions and closes the tab after the request. Your browser makes the YouTube requests needed to load or preview the selected video. Google's handling of activity on YouTube and Chrome is described in the [Google Privacy Policy](https://policies.google.com/privacy).
+
+## Sharing and use
+
+Quick Summary does not send video selections, captions, or recaps to an external AI service or a server operated by the extension developer. It does not use these data for advertising, sell them, or share them with data brokers. The extension's use of information received from Google APIs adheres to the [Chrome Web Store User Data Policy and its Limited Use requirements](https://developer.chrome.com/docs/webstore/program-policies/limited-use).
+
+## Contact
+
+For privacy questions, use the publisher contact on the Chrome Web Store listing. For general support, use the [project's issue tracker](https://github.com/LoPhatMelk/quick-summary-youtube/issues).

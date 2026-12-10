@@ -9,3 +9,7 @@ Open `chrome://extensions`, turn on **Developer mode**, and use **Load unpacked*
 ## Build a ZIP
 
 Run `python3 scripts/package.py` from the repository root. The package is written to `dist/Quick Summary.zip`.
+
+## Privacy
+
+Read the [Quick Summary privacy policy](PRIVACY.md).
