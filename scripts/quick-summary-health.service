@@ -1,0 +1,13 @@
+[Unit]
+Description=Quick Summary Chrome Web Store release health check
+
+[Service]
+Type=oneshot
+Slice=quick-summary.slice
+WorkingDirectory=/srv/dev/quick-summary-youtube
+ExecStart=/usr/bin/python3 /srv/dev/quick-summary-youtube/scripts/healthcheck.py
+TimeoutStartSec=20min
+Nice=10
+CPUQuota=200%
+MemoryMax=6G
+UMask=0077

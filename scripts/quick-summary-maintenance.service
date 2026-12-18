@@ -1,0 +1,13 @@
+[Unit]
+Description=Repair and publish verified Quick Summary releases
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/dev/quick-summary-youtube
+ExecStart=%h/.local/share/quick-summary-youtube/publisher/venv/bin/python /srv/dev/quick-summary-youtube/scripts/maintain.py
+Slice=quick-summary.slice
+TimeoutStartSec=35min
+Nice=10
+CPUQuota=200%
+MemoryMax=6G
+UMask=0077

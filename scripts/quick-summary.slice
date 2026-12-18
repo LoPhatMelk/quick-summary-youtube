@@ -1,0 +1,6 @@
+[Unit]
+Description=Shared resource budget for Quick Summary automation
+
+[Slice]
+CPUQuota=200%
+MemoryMax=6G
