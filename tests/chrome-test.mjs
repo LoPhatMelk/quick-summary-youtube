@@ -16,6 +16,14 @@ export async function launch() {
   chrome.on('error', error => { console.error(error.message); });
   chrome.stdio[2].resume();
   const cbs=new Map(); const listeners=[]; let sequence=0, buffer='';
+  const disconnect=error=>{
+    for(const cb of cbs.values())cb.reject(error);
+    cbs.clear();
+  };
+  chrome.on('error',disconnect);
+  chrome.on('exit',(code,signal)=>disconnect(new Error(`Chrome exited (${signal ?? code})`)));
+  chrome.stdio[3].on('error',disconnect);
+  chrome.stdio[4].on('error',disconnect);
   chrome.stdio[4].on('data',data=>{buffer+=data; const messages=buffer.split('\0'); buffer=messages.pop(); for(const msg of messages){if(!msg)continue; const event=JSON.parse(msg); if(event.method)for(const fn of listeners)fn(event); const {id,result,error}=event; const cb=cbs.get(id);if(cb){cbs.delete(id);error?cb.reject(new Error(error.message)):cb.resolve(result)}}});
   const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{
     const id=++sequence; cbs.set(id,{resolve,reject});
@@ -27,11 +35,20 @@ export async function launch() {
     send,
     on:fn=>listeners.push(fn),
     close:async()=>{
-      if(chrome.exitCode!==null || chrome.signalCode!==null)return;
-      const closed=new Promise(resolve=>chrome.once('exit',resolve));
-      try{await send('Browser.close')}catch{}
-      await Promise.race([closed,pause(6000,undefined,{ref:false})]);
-      if(chrome.exitCode===null && chrome.signalCode===null)chrome.kill();
+      const running=()=>chrome.exitCode===null && chrome.signalCode===null;
+      if(running()){
+        const closed=new Promise(resolve=>chrome.once('exit',resolve));
+        // Chrome can close the debugging pipe before acknowledging Browser.close.
+        // Wait for process exit instead of the normal CDP request timeout.
+        void send('Browser.close').catch(()=>{});
+        await Promise.race([closed,pause(6000,undefined,{ref:false})]);
+        if(running()){
+          chrome.kill();
+          await Promise.race([closed,pause(3000,undefined,{ref:false})]);
+        }
+        if(running())chrome.kill('SIGKILL');
+      }
+      for(const stream of chrome.stdio)stream?.destroy();
     }
   };
 }
