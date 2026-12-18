@@ -5,6 +5,8 @@ import { setTimeout as pause } from "node:timers/promises";
 import { launch, page } from "./chrome-test.mjs";
 
 const checkAutomaticSound = !process.argv.includes("--muted-playback");
+const knownShort = "/shorts/BK02LMdN2bY";
+const requiredShort = process.env.QUICK_SUMMARY_SHORTS_TEST_ID && "/shorts/" + process.env.QUICK_SUMMARY_SHORTS_TEST_ID;
 const selector = 'ytm-shorts-lockup-view-model a.shortsLockupViewModelHostEndpoint[href^="/shorts/"]';
 
 async function waitFor(read, condition, message, timeout = 15000) {
@@ -27,12 +29,15 @@ try {
   });
   await chrome.send("Target.activateTarget", { targetId: feed.targetId });
 
-  const [first, second] = await waitFor(
+  const paths = await waitFor(
     () => feed.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})]
       .filter(anchor => anchor.parentElement.data?.inlinePlayerData && anchor.getBoundingClientRect().height > 140)
       .map(anchor => anchor.getAttribute("href"))`),
-    paths => paths.length >= 2, "YouTube must render two Shorts with native inline endpoints.", 25000
+    paths => paths.length >= 2 && (!requiredShort || paths.includes(requiredShort)),
+    "YouTube must render two Shorts with native inline endpoints.", 25000
   );
+  const first = paths.includes(requiredShort ?? knownShort) ? (requiredShort ?? knownShort) : paths[0];
+  const second = paths.find(path => path !== first);
   const url = await feed.evaluate("location.href");
 
   const point = path => waitFor(() => feed.evaluate(`(() => {
@@ -69,6 +74,7 @@ try {
       requestStatus: document.querySelector("a[data-quick-summary-next]")?.dataset.quickSummaryNext,
       playing: !!media && !media.paused,
       time: media?.currentTime,
+      duration: media?.duration,
       muted: media?.muted,
       volume: media?.volume,
       audioBytes: media?.webkitAudioDecodedByteCount,
@@ -122,9 +128,11 @@ try {
   await move({ x: 24, y: 115 });
   const background = await page(chrome, "about:blank");
   await chrome.send("Target.activateTarget", { targetId: background.targetId });
+  const sustainedTime = Math.max(started.time + 0.4, Math.min(3.3, started.duration - 0.3));
   await waitFor(read, state => (
-    state.path === first && state.playing && state.time > started.time + 0.4
-  ), "The Short must keep playing when the pointer leaves and another tab is active.");
+    state.path === first && state.playing && state.time > sustainedTime &&
+    (!checkAutomaticSound || (state.muted === false && state.volume > 0))
+  ), "The Short must keep playing with sound when the pointer leaves and another tab is active.");
   await chrome.send("Target.activateTarget", { targetId: feed.targetId });
 
   await move(firstPoint);
@@ -138,6 +146,22 @@ try {
 
   await click(await point(second));
   await playing(second);
+  if (checkAutomaticSound) {
+    // A deliberate mute during startup must stop automatic sound recovery.
+    for (const type of ["keyDown", "keyUp"]) {
+      await feed.command("Input.dispatchKeyEvent", { type, key: "m", code: "KeyM", windowsVirtualKeyCode: 77 });
+    }
+    await feed.evaluate(`(() => {
+      const media = document.querySelector("ytd-video-preview[data-quick-summary-next] video");
+      const nativePlayer = media.closest("#inline-preview-player");
+      if (typeof nativePlayer?.mute === "function") nativePlayer.mute();
+      if (!media.muted) media.muted = true;
+    })()`);
+    const deliberatelyMuted = await waitFor(read, state => state.path === second && state.playing && state.muted,
+      "The user should be able to mute a playing Short.");
+    await waitFor(read, state => state.path === second && state.playing && state.muted &&
+      state.time > deliberatelyMuted.time + 0.5, "Automatic sound recovery must respect an intentional mute.");
+  }
   await click(await point(first));
   assert.equal((await playing(first)).url, url);
   assert.equal(await feed.evaluate('document.querySelectorAll("a[data-quick-summary-next]").length'), 1);

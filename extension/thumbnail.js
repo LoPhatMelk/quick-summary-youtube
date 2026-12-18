@@ -143,7 +143,10 @@
 
       const soundReadyAt = performance.now() + 250;
       const soundDeadline = soundReadyAt + 2500;
-      const stopAutomaticSound = () => player.removeEventListener("timeupdate", enableSound, true);
+      const stopAutomaticSound = () => {
+        player.removeEventListener("timeupdate", enableSound, true);
+        if (current.short) document.dispatchEvent(new Event("quick-summary-stop-preview-sound"));
+      };
       const enableSound = ({ target: video }) => {
         const now = performance.now();
         if (now > soundDeadline) {

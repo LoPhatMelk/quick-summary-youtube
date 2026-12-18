@@ -3,6 +3,7 @@
   const terminateAction = "yt-terminate-video-preview-action";
   let pinnedRenderer;
   let requestedOpen;
+  let restoringShortSound;
 
   // Open the shared inline player only in response to an extension-handled click.
   // Ignore native hover requests and keep hover termination away from a pinned player.
@@ -22,6 +23,7 @@
   document.addEventListener("quick-summary-release-thumbnail", () => {
     const renderer = pinnedRenderer;
     pinnedRenderer = undefined;
+    restoringShortSound = undefined;
     if (!renderer?.isConnected) return;
     renderer.dispatchEvent(new CustomEvent("yt-action", {
       bubbles: true,
@@ -30,6 +32,23 @@
     }));
   });
 
+  document.addEventListener("quick-summary-stop-preview-sound", () => {
+    restoringShortSound = undefined;
+  });
+
+  // Some Shorts previews immediately re-mute the media on volumechange even
+  // though the native player has already accepted unMute(). Suppress only the
+  // automatic unmute notification from the clicked preview during startup.
+  document.addEventListener("volumechange", (event) => {
+    const media = restoringShortSound;
+    if (!media || event.target !== media || media.muted ||
+        !media.closest("ytd-video-preview[data-quick-summary-next]")) return;
+    const player = media.closest("#inline-preview-player");
+    if (typeof player?.isMuted === "function" && !player.isMuted()) {
+      event.stopImmediatePropagation();
+    }
+  }, true);
+
   document.addEventListener("quick-summary-enable-preview-sound", (event) => {
     const media = event.target;
     if (!(media instanceof HTMLVideoElement)) return;
@@ -37,9 +56,11 @@
     if (!preview) return;
 
     // The Shorts player can keep its own mute state after the media element is unmuted.
+    const player = media.closest("#inline-preview-player");
+    const link = preview.querySelector("a.ytdVideoPreviewMediaContainerLink");
+    if (media.muted && link?.pathname.startsWith("/shorts/")) restoringShortSound = media;
     const unmute = preview.querySelector("button.ytp-unmute");
     if (media.muted && unmute?.checkVisibility({ checkVisibilityCSS: true })) unmute.click();
-    const player = media.closest("#inline-preview-player");
     if (typeof player?.unMute === "function") player.unMute();
     if (media.muted) media.muted = false;
   });
