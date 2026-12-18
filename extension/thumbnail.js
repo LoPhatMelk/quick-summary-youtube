@@ -1,11 +1,12 @@
 (async () => {
-  const { videoId } = await import(chrome.runtime.getURL("video.js"));
+  const { videoId, watchedVideoPrefix } = await import(chrome.runtime.getURL("video.js"));
   const thumbnails = [
     "a#thumbnail[href]",
     "a.yt-lockup-view-model__content-image[href]",
+    "a.ytLockupViewModelContentImage[href]",
     "a.yt-lockup-view-model-wiz__content-image[href]",
     "a[href]:has(> yt-thumbnail-view-model)",
-    "a.shortsLockupViewModelHostEndpoint[href]",
+    "a.shortsLockupViewModelHostEndpoint[href]:not(.shortsLockupViewModelHostOutsideMetadataEndpoint)",
     "a.reel-item-endpoint[href]",
     "a.ytd-reel-item-renderer[href]"
   ].join(", ");
@@ -14,8 +15,56 @@
   const hoverLink = "a.ytdVideoPreviewMediaContainerLink[href]";
   const timeline = ".ytPlayerProgressBarHost, .ytp-progress-bar-container";
   const nextAttribute = "data-quick-summary-next";
+  const watchedAttribute = "data-quick-summary-watched";
   let route = location.href;
   let preview;
+  let watched = new Set();
+  let watchedRead = 0;
+  let filterFrame = 0;
+
+  function thumbnailCard(anchor) {
+    return anchor.closest("ytd-rich-item-renderer") ?? anchor.closest(cards);
+  }
+
+  function filterWatchedCards() {
+    filterFrame = 0;
+    const hidden = new Set();
+    if (location.pathname === "/" && watched.size) {
+      for (const anchor of document.querySelectorAll(thumbnails)) {
+        if (!watched.has(videoId(anchor.href))) continue;
+        const card = thumbnailCard(anchor);
+        if (card && card !== preview?.card) hidden.add(card);
+      }
+    }
+
+    for (const card of document.querySelectorAll("[" + watchedAttribute + "]")) {
+      if (!hidden.delete(card)) card.removeAttribute(watchedAttribute);
+    }
+    for (const card of hidden) card.setAttribute(watchedAttribute, "");
+  }
+
+  function scheduleWatchFilter() {
+    if (!filterFrame) filterFrame = requestAnimationFrame(filterWatchedCards);
+  }
+
+  async function refreshWatched() {
+    const read = ++watchedRead;
+    const keys = await chrome.storage.local.getKeys();
+    if (read !== watchedRead) return;
+    watched = new Set(keys.filter((key) => key.startsWith(watchedVideoPrefix))
+      .map((key) => key.slice(watchedVideoPrefix.length)));
+    scheduleWatchFilter();
+  }
+
+  chrome.storage.local.onChanged.addListener((changes) => {
+    if (Object.keys(changes).some((key) => key.startsWith(watchedVideoPrefix))) {
+      refreshWatched().catch(console.warn);
+    }
+  });
+  new MutationObserver(() => {
+    if (location.pathname === "/" && watched.size) scheduleWatchFilter();
+  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
+  refreshWatched().catch(console.warn);
 
   function closePreview() {
     const current = preview;
@@ -26,17 +75,19 @@
     current.actions?.remove();
     current.anchor.removeAttribute(nextAttribute);
     current.player?.removeAttribute(nextAttribute);
-    current.media?.pause();
+    (current.media ?? current.startingMedia)?.pause();
     if (document.fullscreenElement === current.player) {
       document.exitFullscreen().catch(() => {});
     }
     document.dispatchEvent(new Event("quick-summary-release-thumbnail"));
+    scheduleWatchFilter();
   }
 
   function resetForNavigation() {
     if (route === location.href) return;
     route = location.href;
     closePreview();
+    scheduleWatchFilter();
   }
 
   function pinWhenReady(current) {
@@ -44,7 +95,14 @@
       if (videoId(link.href) !== current.id) continue;
       const player = link.closest("ytd-video-preview");
       const media = player?.querySelector("video");
-      if (!media || !player.checkVisibility()) continue;
+      if (!media || !player.checkVisibility({ checkVisibilityCSS: true })) continue;
+      const play = () => media.play().catch(() => {});
+      if (media.paused && current.startingMedia !== media) {
+        current.startingMedia = media;
+        play();
+      }
+      if (media.paused || media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) continue;
+
       const area = player.closest("ytd-video-preview-loader") ?? player.parentElement;
       const listeners = new AbortController();
       const { signal } = listeners;
@@ -83,21 +141,28 @@
       Object.assign(current, { player, media, area, listeners, actions });
       player.append(actions);
 
-      const play = () => media.play().catch(() => {});
       const soundReadyAt = performance.now() + 250;
+      const soundDeadline = soundReadyAt + 2500;
       const stopAutomaticSound = () => player.removeEventListener("timeupdate", enableSound, true);
       const enableSound = ({ target: video }) => {
-        if (!(video instanceof HTMLVideoElement) || performance.now() < soundReadyAt || video.paused ||
+        const now = performance.now();
+        if (now > soundDeadline) {
+          stopAutomaticSound();
+          return;
+        }
+        if (!(video instanceof HTMLVideoElement) || now < soundReadyAt || video.paused ||
             video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
-        if (current.short && (!video.muted || video.currentTime < 0.25 || video.currentTime > 2.5)) return;
         if (!current.short) stopAutomaticSound();
-        video.dispatchEvent(new Event("quick-summary-enable-preview-sound", { bubbles: true }));
+        if (!current.short || video.muted) {
+          video.dispatchEvent(new Event("quick-summary-enable-preview-sound", { bubbles: true }));
+        }
       };
       // Shorts can reapply the native mute setting or replace the media as playback starts.
       player.addEventListener("timeupdate", enableSound, { capture: true, signal });
       if (current.short) {
         player.addEventListener("click", (event) => {
-          if (event.target instanceof Element && event.target.closest(".ytmMuteButtonButton, .ytp-mute-button")) {
+          if (event.isTrusted && event.target instanceof Element &&
+              event.target.closest(".ytmMuteButtonButton, .ytp-mute-button, .ytp-unmute")) {
             stopAutomaticSound();
           }
         }, { capture: true, signal });
@@ -107,7 +172,6 @@
           }
         }, { capture: true, signal });
       }
-      if (media.paused) play();
 
       // Chrome may pause a muted video when its tab becomes hidden.
       let retriedInBackground = false;
@@ -134,36 +198,31 @@
 
   function openPreview(anchor, id) {
     closePreview();
-    const card = anchor.closest("ytd-rich-item-renderer") ?? anchor.closest(cards) ?? anchor;
+    const card = thumbnailCard(anchor) ?? anchor;
     const url = new URL(anchor.href);
     const short = url.origin === location.origin && url.pathname.startsWith("/shorts/");
     const current = { anchor, id, card, short };
     preview = current;
-    const accepted = !anchor.dispatchEvent(new Event("quick-summary-play-thumbnail", {
+    const requestPlayer = () => !anchor.dispatchEvent(new Event("quick-summary-play-thumbnail", {
       bubbles: true,
       cancelable: true
     }));
-    if (!accepted) {
-      if (short) {
-        current.unavailable = true;
-        anchor.dataset.quickSummaryNext = "Preview unavailable";
-        return true;
-      }
-      closePreview();
-      return false;
-    }
-    if (pinWhenReady(current)) return true;
+    let accepted = requestPlayer();
+    if (accepted && pinWhenReady(current)) return;
 
     anchor.dataset.quickSummaryNext = "Starting preview…";
-    const deadline = Date.now() + 4500;
+    const commandDeadline = Date.now() + 1500;
+    const playbackDeadline = Date.now() + 8000;
     current.timer = setInterval(() => {
-      if (pinWhenReady(current) || Date.now() < deadline) return;
+      const now = Date.now();
+      if (!accepted && now < commandDeadline) accepted = requestPlayer();
+      if (accepted && pinWhenReady(current)) return;
+      if (now < (accepted ? playbackDeadline : commandDeadline)) return;
       clearInterval(current.timer);
       current.unavailable = true;
       document.dispatchEvent(new Event("quick-summary-release-thumbnail"));
-      anchor.dataset.quickSummaryNext = short ? "Preview unavailable" : "Preview unavailable · click to open";
+      anchor.dataset.quickSummaryNext = "Preview unavailable · click to dismiss";
     }, 100);
-    return true;
   }
 
   function holdPreview(event) {
@@ -193,17 +252,16 @@
     const current = preview;
     // The inline player sits above the thumbnail and remains clickable in full screen.
     if (current?.id === id && (current.anchor === clicked || clicked.matches(hoverLink))) {
-      if (!current.unavailable || current.short) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
       closePreview();
       return;
     }
 
-    if (clicked.matches(hoverLink) || !openPreview(clicked, id)) return;
+    if (clicked.matches(hoverLink)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    openPreview(clicked, id);
   }
 
   window.addEventListener("click", onThumbnailClick, true);

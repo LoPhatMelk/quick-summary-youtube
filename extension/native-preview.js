@@ -26,17 +26,37 @@
     renderer.dispatchEvent(new CustomEvent("yt-action", {
       bubbles: true,
       composed: true,
-      detail: { actionName: terminateAction, optionalAction: true }
+      detail: { actionName: terminateAction, optionalAction: true, returnValue: [] }
     }));
   });
 
   document.addEventListener("quick-summary-enable-preview-sound", (event) => {
     const media = event.target;
-    if (!(media instanceof HTMLVideoElement) || !media.closest("ytd-video-preview")) return;
+    if (!(media instanceof HTMLVideoElement)) return;
+    const preview = media.closest("ytd-video-preview");
+    if (!preview) return;
+
+    // The Shorts player can keep its own mute state after the media element is unmuted.
+    const unmute = preview.querySelector("button.ytp-unmute");
+    if (media.muted && unmute?.checkVisibility({ checkVisibilityCSS: true })) unmute.click();
     const player = media.closest("#inline-preview-player");
     if (typeof player?.unMute === "function") player.unMute();
     if (media.muted) media.muted = false;
   });
+
+  function findPageLockup(anchor, id) {
+    const grid = anchor.closest("ytd-rich-grid-renderer");
+    const page = document.querySelector("ytd-app")?.data?.response ?? window.ytInitialData;
+    const pending = [page?.contents, grid?.data?.contents];
+    while (pending.length) {
+      const node = pending.pop();
+      if (!node || typeof node !== "object") continue;
+      if (node.lockupViewModel?.contentId === id) return node.lockupViewModel;
+      for (const child of Object.values(node)) {
+        if (child && typeof child === "object") pending.push(child);
+      }
+    }
+  }
 
   // This script runs on the page so it can read the preview command YouTube gave the clicked card.
   // The extension's recap and storage APIs remain in its isolated world.
@@ -52,19 +72,23 @@
     const shortRenderer = shortId && anchor.closest("ytm-shorts-lockup-view-model, yt-shorts-lockup-view-model, ytd-reel-item-renderer");
     const legacy = anchor.closest("ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-rich-grid-media");
     const rich = anchor.closest("ytd-rich-item-renderer");
+    const desktop = anchor.closest("yt-lockup-view-model");
     const data = (shortRenderer || legacy)?.data;
-    const lockup = rich?.data?.content?.lockupViewModel;
+    const renderedLockup = [rich?.data?.content?.lockupViewModel, desktop?.data]
+      .find((item) => item?.contentId === id);
+    const lockup = renderedLockup ?? (desktop && findPageLockup(anchor, id));
     const controls = data?.inlinePlayerData ?? lockup?.itemPlayback?.inlinePlayerData;
-    const mediaRenderer = shortRenderer || (data?.inlinePlaybackEndpoint ? legacy : rich ?? legacy);
+    const mediaRenderer = shortRenderer || (data?.inlinePlaybackEndpoint ? legacy : rich ?? legacy ?? desktop);
     if (!mediaRenderer) return;
 
-    const inlinePlaybackEndpoint = data?.inlinePlaybackEndpoint ?? controls?.onVisible?.innertubeCommand;
     const navigationEndpoint = data?.navigationEndpoint ??
-      (shortId ? data?.onTap?.innertubeCommand : controls?.onSelect?.innertubeCommand);
+      (shortId ? data?.onTap?.innertubeCommand : controls?.onSelect?.innertubeCommand ??
+        lockup?.rendererContext?.commandContext?.onTap?.innertubeCommand);
+    const inlinePlaybackEndpoint = data?.inlinePlaybackEndpoint ?? controls?.onVisible?.innertubeCommand ??
+      (!shortId && navigationEndpoint);
     const navigationVideoId = (shortId ? navigationEndpoint?.reelWatchEndpoint : navigationEndpoint?.watchEndpoint)?.videoId;
     if (inlinePlaybackEndpoint?.watchEndpoint?.videoId !== id || navigationVideoId !== id) return;
 
-    event.preventDefault();
     pinnedRenderer = mediaRenderer;
 
     const thumbnail = shortRenderer
@@ -78,6 +102,7 @@
       detail: {
         actionName: openAction,
         optionalAction: true,
+        returnValue: [],
         args: [{
           mediaRenderer,
           thumbnail,
@@ -95,6 +120,12 @@
     });
     try {
       mediaRenderer.dispatchEvent(requestedOpen);
+      // YouTube appends one return value for each action handler it calls.
+      if (requestedOpen.detail.returnValue.length) {
+        event.preventDefault();
+      } else {
+        pinnedRenderer = undefined;
+      }
     } finally {
       requestedOpen = undefined;
     }

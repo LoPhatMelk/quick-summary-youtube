@@ -4,8 +4,10 @@ import { setTimeout } from "node:timers/promises";
 import { launch, page } from "./chrome-test.mjs";
 
 const chrome = await launch();
+let extensionId;
 try {
-  const { id } = await chrome.send("Extensions.loadUnpacked", { path: resolve("extension") });
+  const { id } = await chrome.send("Extensions.loadUnpacked", { path: resolve(process.argv[2] ?? "extension") });
+  extensionId = id;
   const panel = await page(chrome, "chrome-extension://" + id + "/panel.html");
   await chrome.send("Target.activateTarget", { targetId: panel.targetId });
   const availability = await panel.evaluate(`(async () => {
@@ -14,10 +16,13 @@ try {
   })()`);
   assert.equal(availability, "available", "Chrome must reopen with its downloaded on-device model.");
   console.log("A fresh Chrome process reopened with the installed model.");
+  // The first public release used session-only recap storage.
+  const expectWatched = await panel.evaluate('chrome.runtime.getManifest().version !== "1.1.14"');
 
   await panel.evaluate(`(async () => {
     const { id: windowId } = await chrome.windows.getCurrent();
     const request = { id: "jNQXAC9IVRw", windowId, requestId: crypto.randomUUID() };
+    await chrome.storage.local.remove("watched:" + request.id);
     await chrome.storage.session.set({ ["queue:" + windowId]: [request] });
   })()`);
   let previousStatus;
@@ -35,7 +40,8 @@ try {
         status: card?.querySelector('[data-field="status-text"]')?.textContent,
         retry: card?.querySelector('[data-field="retry"]')?.hidden === false,
         result: result && { title: result.title, verdict: result.verdict, characters: result.summary.length },
-        source: card?.querySelector('[data-field="source"]')?.textContent
+        source: card?.querySelector('[data-field="source"]')?.textContent,
+        watched: (await chrome.storage.local.get("watched:jNQXAC9IVRw"))["watched:jNQXAC9IVRw"]
       };
     })()`);
     if (state.status !== previousStatus) {
@@ -45,6 +51,10 @@ try {
     if (state.result) {
       assert.match(state.result.title, /me at the zoo/i);
       assert.ok(state.result.characters > 20 && state.source.includes("captions"));
+      if (expectWatched) {
+        assert.equal(state.watched, true, "Publishing the recap must persist the watched mark. Panel status: " + state.source);
+        assert.match(state.source, /Marked watched on Home/);
+      }
       console.log("End-to-end live YouTube recap saved", state.result);
       break;
     }
@@ -60,4 +70,12 @@ try {
     return (await chrome.storage.session.get("queue:" + id))["queue:" + id]?.[0]?.result?.summary?.length ?? 0;
   })()`);
   assert.ok(remaining > 20, "No live recap was saved.");
-} finally { await chrome.close(); }
+} finally {
+  try {
+    if (extensionId && process.env.QUICK_SUMMARY_REMOVE_TEST_EXTENSION === "1") {
+      await chrome.send("Extensions.uninstall", { id: extensionId });
+    }
+  } finally {
+    await chrome.close();
+  }
+}

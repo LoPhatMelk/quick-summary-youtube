@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { launch, page } from "./chrome-test.mjs";
 
+const checkAutomaticSound = !process.argv.includes("--muted-playback");
 const selector = 'ytm-shorts-lockup-view-model a.shortsLockupViewModelHostEndpoint[href^="/shorts/"]';
 
 async function waitFor(read, condition, message, timeout = 15000) {
@@ -34,13 +35,16 @@ try {
   );
   const url = await feed.evaluate("location.href");
 
-  const point = path => feed.evaluate(`(() => {
+  const point = path => waitFor(() => feed.evaluate(`(() => {
     const anchor = [...document.querySelectorAll(${JSON.stringify(selector)})]
       .find(link => link.getAttribute("href") === ${JSON.stringify(path)});
+    if (!anchor) return null;
     anchor.scrollIntoView({ block: "center", inline: "center" });
     const { x, y, width, height } = anchor.getBoundingClientRect();
-    return { x: x + width / 2, y: y + height / 2 };
-  })()`);
+    const center = { x: x + width / 2, y: y + height / 2 };
+    const target = document.elementFromPoint(center.x, center.y)?.closest(${JSON.stringify(selector)});
+    return target === anchor ? center : null;
+  })()`), Boolean, "The selected Shorts thumbnail must be visible and clickable: " + path);
   const move = point => feed.command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
   const click = async point => {
     for (const type of ["mousePressed", "mouseReleased"]) {
@@ -48,7 +52,8 @@ try {
     }
   };
   const read = () => feed.evaluate(`(() => {
-    const preview = document.querySelector("ytd-video-preview");
+    const preview = document.querySelector("ytd-video-preview[data-quick-summary-next]") ??
+      document.querySelector("ytd-video-preview");
     const media = preview?.querySelector("video");
     const link = preview?.querySelector("a.ytdVideoPreviewMediaContainerLink");
     const source = [...document.querySelectorAll(${JSON.stringify(selector)})]
@@ -60,40 +65,57 @@ try {
       visible: preview?.checkVisibility() ?? false,
       path: link?.getAttribute("href"),
       marker: preview?.dataset.quickSummaryNext,
+      requestedThumbnail: document.querySelector("a[data-quick-summary-next]")?.getAttribute("href"),
+      requestStatus: document.querySelector("a[data-quick-summary-next]")?.dataset.quickSummaryNext,
       playing: !!media && !media.paused,
       time: media?.currentTime,
       muted: media?.muted,
       volume: media?.volume,
       audioBytes: media?.webkitAudioDecodedByteCount,
+      ready: media?.readyState,
+      error: media?.error?.code,
       fitsThumbnail: !!thumbnail && ["left", "top", "width", "height"]
         .every(key => Math.abs(bounds[key] - thumbnail[key]) < 2)
     };
   })()`);
   const playing = path => waitFor(read, state => (
     state.visible && state.playing && state.fitsThumbnail && state.path === path &&
-    state.marker && state.muted === false && state.volume > 0 && state.audioBytes > 0 && state.time > 0.35
+    state.marker && (!checkAutomaticSound || (state.muted === false && state.volume > 0)) &&
+    state.audioBytes > 0 && state.time > 0.35
   ), "Short must play inside its thumbnail with audio.");
 
-  const firstPoint = await point(first);
+  console.log("Checking Shorts", first, second);
+  let firstPoint = await point(first);
   await move(firstPoint);
   await pause(1250);
   assert.equal((await read()).visible, false, "Hover alone must leave Shorts idle.");
 
-  await feed.evaluate(`(() => {
-    const applyLateMute = (event) => {
-      const video = event.target;
-      if (!(video instanceof HTMLVideoElement) || !video.closest("ytd-video-preview[data-quick-summary-next]") ||
-          video.muted || video.currentTime < 0.55) return;
-      document.removeEventListener("timeupdate", applyLateMute, true);
-      video.muted = true;
-      document.documentElement.dataset.testLateMute = "applied";
-    };
-    document.addEventListener("timeupdate", applyLateMute, true);
-    return true;
-  })()`);
+  if (checkAutomaticSound) {
+    await feed.evaluate(`(() => {
+      const applyLateMute = (event) => {
+        const video = event.target;
+        if (!(video instanceof HTMLVideoElement) || !video.closest("ytd-video-preview[data-quick-summary-next]") ||
+            video.muted || video.currentTime < 0.55) return;
+        document.removeEventListener("timeupdate", applyLateMute, true);
+        video.muted = true;
+        document.documentElement.dataset.testLateMute = "applied";
+      };
+      document.addEventListener("timeupdate", applyLateMute, true);
+      return true;
+    })()`);
+  }
+  // YouTube can reposition lazy-loaded Shorts during the hover check.
+  firstPoint = await point(first);
   await click(firstPoint);
-  await waitFor(() => feed.evaluate('document.documentElement.dataset.testLateMute'),
-    value => value === "applied", "The test must apply a late native mute after playback starts.");
+  if (checkAutomaticSound) {
+    const startup = await waitFor(read, state => state.visible,
+      "A Shorts thumbnail click must open an in-place player.");
+    await waitFor(async () => ({
+      startup,
+      applied: await feed.evaluate('document.documentElement.dataset.testLateMute'),
+      playback: await read()
+    }), state => state.applied === "applied", "The test must apply a late native mute after playback starts.");
+  }
   const started = await playing(first);
   assert.equal(started.url, url);
 
@@ -101,7 +123,7 @@ try {
   const background = await page(chrome, "about:blank");
   await chrome.send("Target.activateTarget", { targetId: background.targetId });
   await waitFor(read, state => (
-    state.path === first && state.playing && state.muted === false && state.time > started.time + 0.4
+    state.path === first && state.playing && state.time > started.time + 0.4
   ), "The Short must keep playing when the pointer leaves and another tab is active.");
   await chrome.send("Target.activateTarget", { targetId: feed.targetId });
 

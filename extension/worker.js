@@ -1,4 +1,4 @@
-import { videoId, watchUrl } from "./video.js";
+import { videoId, watchedVideoPrefix, watchUrl } from "./video.js";
 import { readTranscript } from "./transcript.js";
 
 const youtube = "https://www.youtube.com/*";
@@ -30,8 +30,10 @@ function writeQueue(windowId, update) {
   const write = previous.catch(() => {}).then(async () => {
     const stored = await chrome.storage.session.get(key);
     const queue = stored[key] ?? [];
-    const updated = update(queue);
-    if (updated !== queue) await chrome.storage.session.set({ [key]: updated });
+    const updated = await update(queue);
+    if (updated === queue) return false;
+    await chrome.storage.session.set({ [key]: updated });
+    return true;
   });
   queueWrites.set(windowId, write);
   const clear = () => {
@@ -91,9 +93,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (type === "save-summary") {
     if (result?.id !== id) return;
-    writeQueue(windowId, (queue) => queue.map((entry) => (
-      matches(entry) ? { ...entry, result } : entry
-    ))).then(() => sendResponse(true), () => sendResponse(false));
+    writeQueue(windowId, async (queue) => {
+      const index = queue.findIndex(matches);
+      if (index === -1) return queue;
+      let watched = false;
+      try {
+        await chrome.storage.local.set({ [watchedVideoPrefix + id]: true });
+        watched = true;
+      } catch (error) {
+        console.warn("Couldn’t mark the summarized video as watched.", error);
+      }
+      return queue.with(index, { ...queue[index], result: { ...result, watched } });
+    }).then(sendResponse, () => sendResponse(false));
     return true;
   }
 

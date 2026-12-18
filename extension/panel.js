@@ -96,7 +96,10 @@ function showResult(job, result) {
     fields.jump.href = watchUrl(result.id, result.jump);
     fields.jump.textContent = "Jump to " + (result.approximateJump ? "~" : "") + formatTime(result.jump);
   }
-  fields.source.textContent = result.sampled ? "Based on sampled captions" : "Based on captions";
+  const source = result.sampled ? "Based on sampled captions" : "Based on captions";
+  const watched = result.watched === true ? " · Marked watched on Home" :
+    result.watched === false ? " · Couldn’t mark watched" : "";
+  fields.source.textContent = source + watched;
   fields.source.hidden = false;
 }
 
@@ -161,8 +164,11 @@ async function run(job) {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
     const result = { ...await analyze(session, title, evidence.rows, deadline), title, id: request.id };
     if (signal.aborted || job.state === "done") return;
-    showResult(job, result);
-    chrome.runtime.sendMessage({ type: "save-summary", request, result }).catch(console.error);
+    const saved = await chrome.runtime.sendMessage({ type: "save-summary", request, result }).catch((error) => {
+      console.error(error);
+      return false;
+    });
+    if (!saved && !signal.aborted && job.state !== "done") showResult(job, { ...result, watched: false });
   } catch (error) {
     if (signal.aborted) return;
     console.error(error);

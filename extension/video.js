@@ -1,3 +1,5 @@
+export const watchedVideoPrefix = "watched:";
+
 export function videoId(value) {
   try {
     const url = new URL(value, "https://www.youtube.com");
