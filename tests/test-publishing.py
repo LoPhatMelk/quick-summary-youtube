@@ -39,7 +39,7 @@ class PublishingTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
-        paths = patch.multiple(publish, QUEUE=root / "queue.json", STATUS=root / "status.json")
+        paths = patch.multiple(publish, QUEUE=root / "queue.json", NEXT=root / "next.json", STATUS=root / "status.json")
         paths.start()
         self.addCleanup(paths.stop)
         self.store = Mock()
@@ -96,6 +96,36 @@ class PublishingTests(unittest.TestCase):
     def test_wrong_version_never_publishes(self):
         self.store.upload.return_value = {"uploadState": "SUCCEEDED", "crxVersion": "1.1.13"}
         self.assertEqual(publish.process(self.store)["phase"], "blocked")
+        self.store.publish.assert_not_called()
+
+
+    def test_stage_next_version_while_review_is_pending(self):
+        following = "1.1.16"
+        staged = publish.enqueue(following, COMMIT)
+        self.assertEqual(staged["phase"], "waiting")
+        self.assertEqual(publish.read_json(publish.QUEUE)["version"], VERSION)
+        self.store.status.side_effect = [
+            status(submitted=VERSION),
+            status(published=VERSION),
+            status(published=VERSION),
+            status(published=VERSION, submitted=following),
+        ]
+        self.assertEqual(publish.process(self.store)["phase"], "submitted")
+        self.store.upload.assert_not_called()
+        self.assertTrue(publish.NEXT.is_file())
+        self.store.upload.return_value = {"uploadState": "SUCCEEDED", "crxVersion": following}
+        result = publish.process(self.store)
+        self.assertEqual((result["version"], result["phase"]), (following, "submitted"))
+        self.assertFalse(publish.NEXT.exists())
+        self.store.upload.assert_called_once()
+        self.store.publish.assert_called_once()
+
+    def test_stage_next_version_preserves_rejected_review(self):
+        publish.enqueue("1.1.16", COMMIT)
+        self.store.status.return_value = status(submitted=VERSION, state="REJECTED")
+        self.assertEqual(publish.process(self.store)["phase"], "blocked")
+        self.assertTrue(publish.NEXT.is_file())
+        self.store.upload.assert_not_called()
         self.store.publish.assert_not_called()
 
 

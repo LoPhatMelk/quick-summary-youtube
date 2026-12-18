@@ -19,6 +19,7 @@ PUBLISHER = RUNTIME / "publisher"
 HEALTH = RUNTIME / "health"
 ARCHIVES = ROOT / "dist/releases"
 QUEUE = PUBLISHER / "queue.json"
+NEXT = PUBLISHER / "next.json"
 KEY = PUBLISHER / "service-account.json"
 STATUS = PUBLISHER / "status.json"
 ITEM_ID = "mfifjdicmdehoimpjccnmjmcekakbbmd"
@@ -100,17 +101,25 @@ def verify_candidate(version, commit):
 
 def enqueue(version, commit):
     _, digest = verify_candidate(version, commit)
-    if QUEUE.is_file():
-        previous = read_json(QUEUE)
-        if previous["version"] == version and previous["sha256"] == digest:
-            return previous
-        if previous["phase"] not in {"live", "superseded"}:
-            raise RuntimeError("Resolve the previous release before queueing another")
+    previous = read_json(QUEUE) if QUEUE.is_file() else None
+    if previous and previous["version"] == version and previous["sha256"] == digest:
+        return previous
+    if NEXT.is_file():
+        following = read_json(NEXT)
+        if following["version"] == version and following["sha256"] == digest:
+            return following
+        raise RuntimeError("Another verified release is already staged")
     entry = {
         "version": version, "sha256": digest, "commit": commit,
         "phase": "ready", "queued": timestamp(), "updated": timestamp(),
     }
-    write_json(QUEUE, entry)
+    if previous and previous["phase"] not in {"live", "superseded"}:
+        if version_key(version) <= version_key(previous["version"]):
+            raise RuntimeError("The following release must have a newer version")
+        entry.update(phase="waiting", detail="Waiting for the current Store submission")
+        write_json(NEXT, entry)
+    else:
+        write_json(QUEUE, entry)
     return entry
 
 
@@ -207,7 +216,7 @@ def store_status(store):
     return status
 
 
-def process(store):
+def process_current(store):
     status = store_status(store)
     if not QUEUE.is_file():
         return status
@@ -272,6 +281,27 @@ def process(store):
         if version in confirmed["published"]["versions"] and confirmed["published"]["state"] == "PUBLISHED":
             return set_phase(entry, "live", "The requested version is published")
     return entry
+
+
+def process(store):
+    if NEXT.is_file() and not QUEUE.is_file():
+        raise RuntimeError("The current release queue is missing; preserve the following release")
+    if NEXT.is_file():
+        current = read_json(QUEUE)
+        following = read_json(NEXT)
+        if current["version"] == following["version"] and current["sha256"] == following["sha256"]:
+            # A previous promotion wrote the current queue before removing the staged entry.
+            NEXT.unlink()
+    result = process_current(store)
+    if NEXT.is_file() and result.get("phase") in {"live", "superseded"}:
+        following = read_json(NEXT)
+        if version_key(following["version"]) <= version_key(result["version"]):
+            raise RuntimeError("The staged release version did not advance")
+        following.update(phase="ready", detail="Previous release is published", updated=timestamp())
+        write_json(QUEUE, following)
+        NEXT.unlink()
+        return process_current(store)
+    return result
 
 
 def main():

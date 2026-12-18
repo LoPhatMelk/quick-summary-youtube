@@ -137,7 +137,13 @@ def repair(current, report, failures, base):
 
 def maintain():
     if not publish.KEY.is_file():
-        record("waiting-for-authorization", "Waiting for the Chrome Web Store service account credential")
+        pending = {}
+        if publish.QUEUE.is_file():
+            current = publish.read_json(publish.QUEUE)
+            pending.update(version=current["version"], phase=current["phase"])
+        if publish.NEXT.is_file():
+            pending["next_version"] = publish.read_json(publish.NEXT)["version"]
+        record("waiting-for-authorization", "Waiting for the Chrome Web Store service account credential", **pending)
         return
     store = publish.Store()
     publish.process(store)
@@ -147,7 +153,10 @@ def maintain():
             record("release-blocked", queued["detail"], version=queued["version"])
             return
         if queued["phase"] not in {"live", "superseded"}:
-            record("release-queued", "Release is " + queued["phase"], version=queued["version"])
+            pending = {}
+            if publish.NEXT.is_file():
+                pending["next_version"] = publish.read_json(publish.NEXT)["version"]
+            record("release-queued", "Release is " + queued["phase"], version=queued["version"], **pending)
             return
     status = publish.read_json(publish.STATUS)
     versions = status["published"]["versions"]
