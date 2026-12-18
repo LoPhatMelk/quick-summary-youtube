@@ -30,7 +30,7 @@ def record(state, message, **data):
 
 
 def run(command, cwd, timeout):
-    subprocess.run(command, cwd=cwd, check=True, timeout=timeout)
+    subprocess.run(command, cwd=cwd, check=True, timeout=timeout, stdin=subprocess.DEVNULL)
 
 
 def archive(workspace, version):
