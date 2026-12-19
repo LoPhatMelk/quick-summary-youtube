@@ -118,6 +118,32 @@ def execute_test(script, arguments, profile, seconds, remove_extension=False):
     return result == 0, output.strip()
 
 
+def upstream_sign_in_challenge(name, output, profile):
+    if name == "Live recap" and "YouTube couldn" in output:
+        video = "jNQXAC9IVRw"
+    elif name == "Regular thumbnails":
+        match = re.search(r"thumbnail ([\w-]{11}) should play", output)
+        if not match:
+            return None
+        video = match.group(1)
+    else:
+        return None
+
+    # Probe the same fixture and signed-out Chrome profile only after a failed test.
+    # An explicit YouTube sign-in challenge is an upstream condition.
+    passed, diagnostic = execute_test("check-youtube-access.mjs", [video], profile, 45)
+    if not passed:
+        return None
+    try:
+        result = json.loads(diagnostic.splitlines()[-1])
+    except (ValueError, IndexError):
+        return None
+    if (result.get("video") == video and result.get("status") == "LOGIN_REQUIRED"
+            and "not a bot" in (result.get("reason") or "").lower()):
+        return result
+    return None
+
+
 def check_test(name, script, arguments, profile, timeout, remove_extension=False):
     for attempt in (1, 2):
         passed, output = execute_test(script, arguments, profile, timeout, remove_extension)
@@ -126,6 +152,11 @@ def check_test(name, script, arguments, profile, timeout, remove_extension=False
             print(output, flush=True)
         if passed:
             return {"state": "pass", "attempts": attempt}
+        upstream = upstream_sign_in_challenge(name, output, profile)
+        if upstream:
+            print(f"{name}: deferred because YouTube requires sign-in for {upstream['video']}", flush=True)
+            return {"state": "deferred", "attempts": attempt, "upstream": upstream,
+                    "detail": (output or "Test timed out")[-1800:]}
     return {"state": "fail", "attempts": 2, "detail": (output or "Test timed out")[-1800:]}
 
 
@@ -206,7 +237,7 @@ def main():
             temporary.write_text(json.dumps(report, indent=2))
             temporary.replace(version_report)
         print(f"Version {report['version']}: {report['state']}", flush=True)
-        return 0 if report["state"] == "pass" else 1
+        return 0 if report["state"] == "pass" or (not arguments.version and report["state"] == "deferred") else 1
 
 
 if __name__ == "__main__":

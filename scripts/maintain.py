@@ -186,6 +186,12 @@ def maintain():
         name for name, result in report["checks"].items()
         if name in publish.REQUIRED_CHECKS and result.get("state") == "fail" and result.get("attempts") == 2
     )
+    upstream = sorted(name for name, check in report["checks"].items()
+                      if check.get("state") == "deferred" and check.get("upstream", {}).get("status") == "LOGIN_REQUIRED")
+    if upstream and not failures:
+        record("waiting-for-youtube", "YouTube requires sign-in for the signed-out test fixtures",
+               version=version, checks=upstream)
+        return
     if not failures or report["checks"].get("Monitor", {}).get("state") == "fail":
         record("check-inconclusive", "The monitor needs investigation before an application repair", version=version)
         return
