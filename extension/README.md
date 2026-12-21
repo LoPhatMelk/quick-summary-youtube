@@ -12,7 +12,7 @@ Quick Summary reads YouTube captions and gives you a recap with key details, a v
 ## What the extension uses
 
 - Use **Quick Summary** on several videos to queue them in the side panel. Up to three recaps can run at once and each video keeps its own result. The toolbar icon also works on a video page.
-- Thumbnail playback starts only on click, with sound, and continues when you switch tabs or apps. Use the speaker button to mute. **Exit full screen** returns to the thumbnail while playback continues. Starting a different thumbnail ends the previous preview. Click a video title to open it directly.
+- Thumbnail playback starts only on click, with sound, and continues when you switch tabs or apps. Use the speaker button to mute. In full screen, click **CC on** to turn captions off or **CC off** to bring them back for the current preview. The button is disabled when captions are unavailable. **Exit full screen** returns to the thumbnail while playback continues. Starting a different thumbnail ends the previous preview. Click a video title to open it directly.
 - The extension requests access to `www.youtube.com` to handle thumbnail clicks and read each video's transcript in a muted background tab. It closes the tab when finished. The extension does not send captions to an AI service or require an account or API key.
 - Quick Summary marks finished recaps as watched in this Chrome profile. Matching video and Shorts thumbnails display a Watched badge and remain available for preview or normal playback after a refresh or browser restart.
 - Summary, title verdict, and timestamp are based on captions. The panel reports when captions are missing or inaccessible and labels results based on a sample of a long transcript.

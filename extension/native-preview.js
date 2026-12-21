@@ -65,6 +65,39 @@
     if (media.muted) media.muted = false;
   });
 
+  document.addEventListener("quick-summary-preview-captions", (event) => {
+    const button = event.target;
+    const preview = document.fullscreenElement;
+    if (!pinnedRenderer || !preview?.matches("ytd-video-preview[data-quick-summary-next]") ||
+        !(button instanceof HTMLButtonElement) || !button.matches(".quick-summary-captions") ||
+        !preview.contains(button)) return;
+
+    const player = preview.querySelector("#inline-preview-player");
+    // Some Shorts have an empty track list. Keep CC available once this preview
+    // has shown captions, even if YouTube removes its controls when the pointer leaves.
+    const available = typeof player?.isSubtitlesOn === "function" &&
+      typeof player.loadModule === "function" && typeof player.unloadModule === "function" &&
+      !player.classList.contains("ad-showing") &&
+      (button.hasAttribute("aria-pressed") || player.isSubtitlesOn() ||
+        player.getOption?.("captions", "tracklist")?.length > 0 ||
+        !!preview.querySelector(".ytmClosedCaptioningButtonButton[aria-pressed]:not(:disabled)"));
+    if (available && event.detail === true) {
+      // Toggling YouTube's own CC button also changes the saved watch-page preference.
+      if (player.isSubtitlesOn()) player.unloadModule("captions");
+      else player.loadModule("captions");
+    }
+
+    const enabled = available && player.isSubtitlesOn();
+    const state = available ? String(enabled) : null;
+    if (button.getAttribute("aria-pressed") === state) return;
+    button.disabled = !available;
+    if (available) button.setAttribute("aria-pressed", state);
+    else button.removeAttribute("aria-pressed");
+    button.textContent = !available ? "CC" : enabled ? "CC on" : "CC off";
+    button.title = !available ? "Closed captions unavailable for this preview" :
+      enabled ? "Turn off closed captions" : "Turn on closed captions";
+  });
+
   function findPageLockup(anchor, id) {
     const grid = anchor.closest("ytd-rich-grid-renderer");
     const page = document.querySelector("ytd-app")?.data?.response ?? window.ytInitialData;

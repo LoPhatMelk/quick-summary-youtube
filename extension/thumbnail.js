@@ -118,8 +118,34 @@
           if (preview === current) player.dataset.quickSummaryNext = "Full screen unavailable · click to stop";
         });
       }, { signal });
+      const captionsButton = document.createElement("button");
+      captionsButton.type = "button";
+      captionsButton.className = "quick-summary-captions";
+      captionsButton.setAttribute("aria-label", "Closed captions");
+      captionsButton.textContent = "CC";
+      captionsButton.title = "Closed captions unavailable for this preview";
+      captionsButton.disabled = true;
+      const syncCaptions = (toggle = false) => {
+        if (document.fullscreenElement !== player) return;
+        captionsButton.dispatchEvent(new CustomEvent("quick-summary-preview-captions", {
+          bubbles: true, detail: toggle
+        }));
+      };
+      captionsButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        syncCaptions(true);
+      }, { signal });
+      // YouTube can replace the player or load its caption tracks after entering full screen.
+      player.addEventListener("timeupdate", () => syncCaptions(), { capture: true, signal });
       player.addEventListener("fullscreenchange", () => {
-        fullscreenButton.textContent = document.fullscreenElement === player ? "Exit full screen" : "Full screen";
+        const expanded = document.fullscreenElement === player;
+        fullscreenButton.textContent = expanded ? "Exit full screen" : "Full screen";
+        if (expanded) {
+          actions.append(captionsButton);
+          syncCaptions();
+        } else {
+          captionsButton.remove();
+        }
       }, { signal });
 
       const openVideo = document.createElement("a");

@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
+import { launch, page } from "./chrome-test.mjs";
+
+async function waitFor(read, matches, message) {
+  const deadline = Date.now() + 20000;
+  let state;
+  do {
+    state = await read();
+    if (matches(state)) return state;
+    await pause(150);
+  } while (Date.now() < deadline);
+  assert.fail(message + " " + JSON.stringify(state));
+}
+
+async function checkPreview(chrome, query, path, captioned) {
+  const feed = await page(chrome, "https://www.youtube.com/results?search_query=" + query);
+  await feed.command("Emulation.setDeviceMetricsOverride", {
+    width: 1340, height: 980, deviceScaleFactor: 1, mobile: false
+  });
+  await chrome.send("Target.activateTarget", { targetId: feed.targetId });
+  const click = async (selector, scroll = false) => {
+    const point = await waitFor(() => feed.evaluate(`(() => {
+      const target = document.querySelector(${JSON.stringify(selector)});
+      if (!target) return null;
+      if (${scroll}) target.scrollIntoView({ block: "center", inline: "center" });
+      const r = target.getBoundingClientRect();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      return r.width && target.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`), Boolean, "Cannot click " + selector);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await feed.command("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...point });
+    }
+  };
+
+  const read = () => feed.evaluate("(" + (() => {
+    const host = document.querySelector("ytd-video-preview[data-quick-summary-next]");
+    const player = host?.querySelector("#inline-preview-player");
+    const media = host?.querySelector("video");
+    const cc = host?.querySelector(".quick-summary-captions");
+    const settings = localStorage.getItem("yt-player-caption-persistence");
+    return {
+      url: location.href, full: !!host && document.fullscreenElement === host,
+      time: media?.currentTime, paused: media?.paused, muted: media?.muted,
+      ad: player?.classList.contains("ad-showing"), enabled: player?.isSubtitlesOn?.(),
+      button: cc?.textContent, pressed: cc?.getAttribute("aria-pressed"), disabled: cc?.disabled,
+      preference: settings && JSON.parse(settings).data
+    };
+  }).toString() + ")()");
+
+  const thumb = path.startsWith("/shorts/") ? "a.shortsLockupViewModelHostEndpoint" : "a#thumbnail";
+  await click(thumb + '[href^="' + path + '"]', true);
+  const inline = await waitFor(read, s => !s.paused && s.time > 0.8 && !s.ad, "Preview should play " + path);
+  assert.equal(inline.button, undefined, "Keep CC out of the thumbnail controls.");
+  await click(".quick-summary-fullscreen");
+  const matches = (s, on) => s.full && !s.disabled && s.enabled === on &&
+    s.pressed === String(on) && s.button === (on ? "CC on" : "CC off");
+  let current = await waitFor(read, s => captioned ? matches(s, true) : s.full && s.disabled,
+    "The CC button should reflect YouTube caption availability.");
+  for (const on of captioned ? [false, true] : [false]) {
+    const before = current;
+    await click(".quick-summary-captions");
+    current = await waitFor(read, s => !s.paused && s.time > before.time + 0.45 &&
+      (captioned ? matches(s, on) : s.full && s.disabled && !s.enabled),
+      "Clicking CC should keep playback running with the expected caption state.");
+    assert.equal(current.url, inline.url);
+    assert.equal(current.muted, before.muted);
+    assert.equal(current.preference, before.preference, "Preserve the normal watch-page preference.");
+  }
+  await click(".quick-summary-fullscreen");
+  await waitFor(read, s => !s.full && !s.button && !s.paused && s.time > current.time,
+    "Exit full screen should return to the same playing preview without a CC button.");
+  console.log(path, captioned ? "CC off and on" : "CC unavailable", "passed with uninterrupted playback.");
+  await chrome.send("Target.closeTarget", { targetId: feed.targetId });
+}
+
+const chrome = await launch();
+try {
+  await chrome.send("Extensions.loadUnpacked", { path: resolve(process.argv[2] ?? "extension") });
+  await checkPreview(chrome, "me+at+the+zoo+jawed", "/watch?v=jNQXAC9IVRw", true);
+  await checkPreview(chrome, "shorts+how+to+learn+english+pronunciation", "/shorts/HaD1oFfGWL8", true);
+  await checkPreview(chrome, "shorts+wildlife", "/shorts/BK02LMdN2bY", false);
+} finally {
+  await chrome.close();
+}

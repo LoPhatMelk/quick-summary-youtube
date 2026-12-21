@@ -70,6 +70,20 @@ ytd-video-preview .quick-summary-preview-actions > :is(button, a):focus-visible 
   outline-offset: 2px;
 }
 
+ytd-video-preview .quick-summary-preview-actions > .quick-summary-captions {
+  min-width: 84px;
+}
+
+ytd-video-preview .quick-summary-preview-actions > .quick-summary-captions[aria-pressed="true"] {
+  background: #d6f77d;
+  color: #222914;
+}
+
+ytd-video-preview .quick-summary-preview-actions > .quick-summary-captions:disabled {
+  color: #c0c0c0;
+  cursor: default;
+}
+
 ytd-video-preview:fullscreen {
   background: black;
   border-radius: 0;
