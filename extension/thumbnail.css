@@ -1,9 +1,21 @@
-[data-quick-summary-watched] {
-  display: none !important;
+a[data-quick-summary-next],
+a[data-quick-summary-watched] {
+  position: relative;
 }
 
-a[data-quick-summary-next] {
-  position: relative;
+a[data-quick-summary-watched]::before {
+  content: "Watched";
+  position: absolute;
+  z-index: 20;
+  bottom: 8px;
+  left: 7px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: #141414ef;
+  color: white;
+  font: 650 12px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 :is(a, ytd-video-preview)[data-quick-summary-next]::after {

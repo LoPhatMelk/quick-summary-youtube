@@ -97,7 +97,7 @@ function showResult(job, result) {
     fields.jump.textContent = "Jump to " + (result.approximateJump ? "~" : "") + formatTime(result.jump);
   }
   const source = result.sampled ? "Based on sampled captions" : "Based on captions";
-  const watched = result.watched === true ? " · Marked watched on Home" :
+  const watched = result.watched === true ? " · Marked watched" :
     result.watched === false ? " · Couldn’t mark watched" : "";
   fields.source.textContent = source + watched;
   fields.source.hidden = false;

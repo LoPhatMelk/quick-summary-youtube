@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { launch, page } from "./chrome-test.mjs";
@@ -10,6 +11,9 @@ const short = "RD_Jwka9NaY";
 const canceled = "aqz-KE-bpKQ";
 const untouched = "0r6DrlY6Yqw";
 const path = resolve(process.argv[2] ?? "extension");
+const { version } = JSON.parse(await readFile(resolve(path, "manifest.json"), "utf8"));
+// The monitor also tests older published archives while their replacement is in review.
+const legacyHidesWatched = ["1.1.15", "1.1.16"].includes(version);
 const html = Buffer.from([
   '<!doctype html><style>a{display:block;width:240px;height:100px}ytd-rich-item-renderer{display:block}</style>',
   '<ytd-rich-grid-renderer>',
@@ -47,9 +51,18 @@ async function openFeed(chrome) {
   return feed;
 }
 
-const shown = (id) => "document.querySelector('#" + id + "')?.checkVisibility() === true";
+const shown = (id) => "document.querySelector('#" + id + "')?.checkVisibility() === true && " +
+  "document.querySelector('#" + id + " a')?.checkVisibility() === true";
 const hidden = (id) => "document.querySelector('#" + id + "')?.checkVisibility() === false";
-const completedAreHidden = [hidden("regular"), hidden("short"), shown("canceled")].join(" && ");
+const marked = (id) => "document.querySelector('#" + id + " a')?.hasAttribute('data-quick-summary-watched') === true && " +
+  "getComputedStyle(document.querySelector('#" + id + " a'), '::before').content === " + JSON.stringify('"Watched"') + " && " +
+  "getComputedStyle(document.querySelector('#" + id + " a'), '::before').pointerEvents === 'none'";
+const unmarked = (id) => "!document.querySelector('#" + id + "').hasAttribute('data-quick-summary-watched') && " +
+  "!document.querySelector('#" + id + " a').hasAttribute('data-quick-summary-watched')";
+const allVisible = [shown("regular"), shown("short"), shown("canceled")].join(" && ");
+const completedState = legacyHidesWatched
+  ? [hidden("regular"), hidden("short"), shown("canceled"), unmarked("canceled")].join(" && ")
+  : [allVisible, marked("regular"), marked("short"), unmarked("canceled")].join(" && ");
 
 let chrome = await launch();
 try {
@@ -60,7 +73,8 @@ try {
     [regular, short, canceled].map((id) => "watched:" + id)
   ) + ")");
   const feed = await openFeed(chrome);
-  await waitFor(feed, shown("regular") + " && " + shown("short"), "Unwatched thumbnails should be visible.");
+  await waitFor(feed, [allVisible, unmarked("regular"), unmarked("short"), unmarked("canceled")].join(" && "),
+    "Unwatched thumbnails should be visible without badges.");
 
   const requests = [regular, short].map((id) => ({ id, windowId, requestId: id }));
   await panel.evaluate("chrome.storage.session.set(" + JSON.stringify({ ["queue:" + windowId]: requests }) + ")");
@@ -75,14 +89,23 @@ try {
   ];
   assert.deepEqual(await panel.evaluate("Promise.all(" + JSON.stringify(messages) +
     ".map(message => chrome.runtime.sendMessage(message)))"), [true, true, false]);
-  await waitFor(feed, completedAreHidden, "Completed videos should disappear and a dismissed request should stay visible.");
+  await waitFor(feed, completedState, legacyHidesWatched
+    ? "Completed videos should disappear and a dismissed request should stay visible."
+    : "Completed regular videos and Shorts should stay visible with Watched badges. Dismissed recaps stay unmarked.");
 
+  const beforeReload = await feed.evaluate("performance.timeOrigin");
   await feed.command("Page.reload");
-  await waitFor(feed, completedAreHidden, "Watched videos and Shorts should stay hidden after refreshing Home.");
+  await waitFor(feed, "performance.timeOrigin > " + beforeReload + " && " + completedState,
+    "The watched state must survive a Home refresh.");
   await feed.evaluate("document.querySelector('#regular a').href = '/watch?v=" + untouched + "'; true");
-  await waitFor(feed, shown("regular"), "YouTube must be able to reuse a card for an unwatched video.");
+  await waitFor(feed, shown("regular") + " && " + unmarked("regular"),
+    "YouTube must be able to reuse a card for an unwatched video.");
+  await feed.evaluate("document.querySelector('#regular a').href = '/watch?v=" + regular + "'; true");
+  await waitFor(feed, completedState, "Reused cards should recover the watched state of their current video.");
 
-  const point = await feed.evaluate("(() => { const r = document.querySelector('#canceled a').getBoundingClientRect(); return {x: r.x + 20, y: r.y + 20}; })()");
+  const previewCard = legacyHidesWatched ? "canceled" : "regular";
+  const point = await feed.evaluate("(() => { const r = document.querySelector('#" + previewCard +
+    " a').getBoundingClientRect(); return {x: r.x + 20, y: r.bottom - 15}; })()");
   await chrome.send("Target.activateTarget", { targetId: feed.targetId });
   const click = async () => {
     for (const type of ["mousePressed", "mouseReleased"]) {
@@ -90,21 +113,25 @@ try {
     }
   };
   await click();
-  await waitFor(feed, "document.querySelector('#canceled a')?.dataset.quickSummaryNext?.startsWith('Preview unavailable')",
-    "A missing preview should show its inline status.");
+  await waitFor(feed, "document.querySelector('#" + previewCard + " a')?.dataset.quickSummaryNext?.startsWith('Preview unavailable')",
+    "A thumbnail click, including on the Watched badge, should start a preview.");
   await click();
   assert.equal(await feed.evaluate("location.href"), home, "Dismissing an unavailable preview must not navigate.");
-  assert.equal(await feed.evaluate("document.querySelector('#canceled a').hasAttribute('data-quick-summary-next')"), false);
+  assert.equal(await feed.evaluate("document.querySelector('#" + previewCard + " a').hasAttribute('data-quick-summary-next')"), false);
 
   await feed.command("Page.navigate", { url: search });
-  await waitFor(feed, shown("regular") + " && " + shown("short"), "Search must still show the summarized videos.");
+  await waitFor(feed, "location.href === " + JSON.stringify(search) + " && " +
+    (legacyHidesWatched ? allVisible : completedState),
+    "Search must show the summarized videos with the appropriate watched state.");
   await chrome.close();
 
   chrome = await launch();
   assert.equal((await chrome.send("Extensions.loadUnpacked", { path })).id, id);
   const restarted = await openFeed(chrome);
-  await waitFor(restarted, completedAreHidden, "Watched marks should survive a full restart of Chrome.");
-  console.log("Completed videos and Shorts stay hidden on Home across refresh and restart. Canceled recaps, recycled cards, and search remain visible. Unavailable preview clicks stay on the page.");
+  await waitFor(restarted, completedState, "Watched marks should survive a full restart of Chrome.");
+  console.log(legacyHidesWatched
+    ? "Completed videos and Shorts stay hidden on Home across refresh and restart. Canceled recaps, recycled cards, and search remain visible."
+    : "Completed videos and Shorts remain visible with Watched badges across refresh, restart, and search. Reused thumbnails and preview clicks work.");
 } finally {
   await chrome.close();
 }

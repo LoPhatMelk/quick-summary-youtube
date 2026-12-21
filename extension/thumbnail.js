@@ -20,31 +20,29 @@
   let preview;
   let watched = new Set();
   let watchedRead = 0;
-  let filterFrame = 0;
+  let watchFrame = 0;
 
   function thumbnailCard(anchor) {
     return anchor.closest("ytd-rich-item-renderer") ?? anchor.closest(cards);
   }
 
-  function filterWatchedCards() {
-    filterFrame = 0;
-    const hidden = new Set();
-    if (location.pathname === "/" && watched.size) {
+  function markWatchedThumbnails() {
+    watchFrame = 0;
+    const marked = new Set();
+    if (watched.size) {
       for (const anchor of document.querySelectorAll(thumbnails)) {
-        if (!watched.has(videoId(anchor.href))) continue;
-        const card = thumbnailCard(anchor);
-        if (card && card !== preview?.card) hidden.add(card);
+        if (watched.has(videoId(anchor.href))) marked.add(anchor);
       }
     }
 
-    for (const card of document.querySelectorAll("[" + watchedAttribute + "]")) {
-      if (!hidden.delete(card)) card.removeAttribute(watchedAttribute);
+    for (const anchor of document.querySelectorAll("[" + watchedAttribute + "]")) {
+      if (!marked.delete(anchor)) anchor.removeAttribute(watchedAttribute);
     }
-    for (const card of hidden) card.setAttribute(watchedAttribute, "");
+    for (const anchor of marked) anchor.setAttribute(watchedAttribute, "");
   }
 
-  function scheduleWatchFilter() {
-    if (!filterFrame) filterFrame = requestAnimationFrame(filterWatchedCards);
+  function scheduleWatchedMarks() {
+    if (!watchFrame) watchFrame = requestAnimationFrame(markWatchedThumbnails);
   }
 
   async function refreshWatched() {
@@ -53,7 +51,7 @@
     if (read !== watchedRead) return;
     watched = new Set(keys.filter((key) => key.startsWith(watchedVideoPrefix))
       .map((key) => key.slice(watchedVideoPrefix.length)));
-    scheduleWatchFilter();
+    scheduleWatchedMarks();
   }
 
   chrome.storage.local.onChanged.addListener((changes) => {
@@ -62,7 +60,7 @@
     }
   });
   new MutationObserver(() => {
-    if (location.pathname === "/" && watched.size) scheduleWatchFilter();
+    if (watched.size) scheduleWatchedMarks();
   }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
   refreshWatched().catch(console.warn);
 
@@ -80,14 +78,13 @@
       document.exitFullscreen().catch(() => {});
     }
     document.dispatchEvent(new Event("quick-summary-release-thumbnail"));
-    scheduleWatchFilter();
   }
 
   function resetForNavigation() {
     if (route === location.href) return;
     route = location.href;
     closePreview();
-    scheduleWatchFilter();
+    scheduleWatchedMarks();
   }
 
   function pinWhenReady(current) {

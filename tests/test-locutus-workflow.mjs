@@ -53,7 +53,7 @@ try {
       assert.ok(state.result.characters > 20 && state.source.includes("captions"));
       if (expectWatched) {
         assert.equal(state.watched, true, "Publishing the recap must persist the watched mark. Panel status: " + state.source);
-        assert.match(state.source, /Marked watched on Home/);
+        assert.match(state.source, /Marked watched\b/);
       }
       console.log("End-to-end live YouTube recap saved", state.result);
       break;
