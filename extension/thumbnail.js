@@ -1,4 +1,13 @@
 (async () => {
+  let preview;
+  // Register before YouTube's shortcut handlers can consume the mute key.
+  window.addEventListener("keydown", (event) => {
+    if (preview?.short && event.key.toLowerCase() === "m" &&
+        !event.ctrlKey && !event.altKey && !event.metaKey) {
+      preview.stopAutomaticSound?.();
+    }
+  }, true);
+
   const { videoId, watchedVideoPrefix } = await import(chrome.runtime.getURL("video.js"));
   const thumbnails = [
     "a#thumbnail[href]",
@@ -17,7 +26,6 @@
   const nextAttribute = "data-quick-summary-next";
   const watchedAttribute = "data-quick-summary-watched";
   let route = location.href;
-  let preview;
   let watched = new Set();
   let watchedRead = 0;
   let watchFrame = 0;
@@ -186,14 +194,10 @@
       // Shorts can reapply the native mute setting or replace the media as playback starts.
       player.addEventListener("timeupdate", enableSound, { capture: true, signal });
       if (current.short) {
+        current.stopAutomaticSound = stopAutomaticSound;
         player.addEventListener("click", (event) => {
           if (event.isTrusted && event.target instanceof Element &&
               event.target.closest(".ytmMuteButtonButton, .ytp-mute-button, .ytp-unmute")) {
-            stopAutomaticSound();
-          }
-        }, { capture: true, signal });
-        window.addEventListener("keydown", (event) => {
-          if (event.key.toLowerCase() === "m" && !event.ctrlKey && !event.altKey && !event.metaKey) {
             stopAutomaticSound();
           }
         }, { capture: true, signal });
