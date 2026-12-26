@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
+import { checkFullscreenControls } from "./check-fullscreen-controls.mjs";
 import { launch, page } from "./chrome-test.mjs";
 
 const path = resolve(process.argv[2] ?? "extension");
@@ -36,7 +37,8 @@ try {
       if (!target) return;
       if (${scroll}) target.scrollIntoView({block:"center",inline:"center"});
       const r = target.getBoundingClientRect();
-      const x = r.left + 6 + (r.width - 12) * ${fraction}, y = r.top + r.height / 2;
+      const thumb = parseFloat(getComputedStyle(target).getPropertyValue("--qs-thumb")) || 0;
+      const x = r.left + thumb / 2 + (r.width - thumb) * ${fraction}, y = r.top + r.height / 2;
       if (r.width > 10 && target.contains(document.elementFromPoint(x, y))) return {x, y};
     })()`), Boolean, "Control must be clickable: " + selector);
     const mouse = (type, point, button = "left") => feed.command("Input.dispatchMouseEvent", {
@@ -115,6 +117,7 @@ try {
       assert.equal(sought.level, adjusted.level);
       await wait(read, s => s.playing && s.time > sought.time + 0.25, "Playback should continue after seeking");
     }
+    await checkFullscreenControls({ feed, read, click, drag, wait });
     await save(active + " video", !short);
     assert.equal((await read()).playing, true);
     assert.equal(await panel.evaluate("document.querySelectorAll('#queue .card').length"), 0);

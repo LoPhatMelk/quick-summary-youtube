@@ -1,5 +1,7 @@
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { checkOpenVideo } from "./check-open-video.mjs";
 import { resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { launch, page } from "./chrome-test.mjs";
@@ -22,7 +24,10 @@ async function waitFor(read, condition, message, timeout = 15000) {
 
 const chrome = await launch();
 try {
-  await chrome.send("Extensions.loadUnpacked", { path: resolve(process.argv[2] ?? "extension") });
+  const path = resolve(process.argv[2] ?? "extension");
+  const { version } = JSON.parse(await readFile(resolve(path, "manifest.json"), "utf8"));
+  const updatedControls = version.localeCompare("1.1.21", "en", { numeric: true }) >= 0;
+  await chrome.send("Extensions.loadUnpacked", { path });
   const feed = await page(chrome, "https://www.youtube.com/results?search_query=shorts+wildlife");
   await feed.command("Emulation.setDeviceMetricsOverride", {
     width: 1340, height: 980, deviceScaleFactor: 1, mobile: false
@@ -151,7 +156,7 @@ try {
     for (const type of ["keyDown", "keyUp"]) {
       await feed.command("Input.dispatchKeyEvent", { type, key: "m", code: "KeyM", windowsVirtualKeyCode: 77 });
     }
-    await feed.evaluate(`(() => {
+    if (!updatedControls) await feed.evaluate(`(() => {
       const media = document.querySelector("ytd-video-preview[data-quick-summary-next] video");
       const nativePlayer = media.closest("#inline-preview-player");
       if (typeof nativePlayer?.mute === "function") nativePlayer.mute();
@@ -159,6 +164,10 @@ try {
     })()`);
     const deliberatelyMuted = await waitFor(read, state => state.path === second && state.playing && state.muted,
       "The user should be able to mute a playing Short.");
+    if (updatedControls) {
+      // Model a late native sound reset during startup, after the real M key.
+      await feed.evaluate('document.querySelector("ytd-video-preview[data-quick-summary-next] video").muted = false');
+    }
     await waitFor(read, state => state.path === second && state.playing && state.muted &&
       state.time > deliberatelyMuted.time + 0.5, "Automatic sound recovery must respect an intentional mute.");
   }
@@ -171,10 +180,15 @@ try {
     const { x, y, width, height } = button.getBoundingClientRect();
     return { x: x + width / 2, y: y + height / 2 };
   })()`);
-  await click(open);
-  await waitFor(() => feed.evaluate("location.pathname"), path => path === new URL(first, url).pathname,
-    "Open video must go to the regular Shorts page.");
-  console.log("Clicking another Short replaces the preview. Open video opens the standard Shorts page.");
+  // The hourly monitor also runs against the previous public build during review.
+  if (updatedControls) {
+    await checkOpenVideo(chrome, feed, () => click(open), new URL(first, url).href);
+  } else {
+    await click(open);
+    await waitFor(() => feed.evaluate("location.pathname"), path => path === new URL(first, url).pathname,
+      "Open video must go to the regular Shorts page.");
+  }
+  console.log("Switching and opening Shorts passed.");
 } finally {
   await chrome.close();
 }

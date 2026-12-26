@@ -7,9 +7,13 @@
       event.stopImmediatePropagation();
       return;
     }
-    if (preview && event.key.toLowerCase() === "m" &&
-        !event.ctrlKey && !event.altKey && !event.metaKey) {
-      preview.stopAutomaticSound?.();
+    if (preview?.toggleMute && event.isTrusted && !event.defaultPrevented &&
+        event.key.toLowerCase() === "m" && !event.ctrlKey && !event.altKey && !event.metaKey &&
+        !event.target.isContentEditable && !event.target.closest?.("input:not([type=range]), textarea, select") &&
+        !preview.player.querySelector(".ad-showing, .ad-interrupting")) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      if (!event.repeat) preview.toggleMute();
     }
   }, true);
 
@@ -185,47 +189,23 @@
           if (preview === current) player.dataset.quickSummaryNext = "Full screen unavailable · click to stop";
         });
       }, { signal });
-      const captionsButton = document.createElement("button");
-      captionsButton.type = "button";
-      captionsButton.className = "quick-summary-captions";
-      captionsButton.setAttribute("aria-label", "Closed captions");
-      captionsButton.textContent = "CC";
-      captionsButton.title = "Closed captions unavailable for this preview";
-      captionsButton.disabled = true;
-      const syncCaptions = (toggle = false) => {
-        if (document.fullscreenElement !== player) return;
-        captionsButton.dispatchEvent(new CustomEvent("quick-summary-preview-captions", {
-          bubbles: true, detail: toggle
-        }));
-      };
-      captionsButton.addEventListener("click", (event) => {
-        event.stopPropagation();
-        syncCaptions(true);
-      }, { signal });
-      // YouTube can replace the player or load its caption tracks after entering full screen.
-      player.addEventListener("timeupdate", () => syncCaptions(), { capture: true, signal });
       player.addEventListener("fullscreenchange", () => {
-        const expanded = document.fullscreenElement === player;
-        fullscreenButton.textContent = expanded ? "Exit full screen" : "Full screen";
-        if (expanded) {
-          actions.append(captionsButton);
-          syncCaptions();
-        } else {
-          captionsButton.remove();
-        }
+        fullscreenButton.textContent = document.fullscreenElement === player ? "Exit full screen" : "Full screen";
       }, { signal });
 
       const openVideo = document.createElement("a");
       openVideo.className = "quick-summary-open-video";
       openVideo.href = current.anchor.href;
       openVideo.textContent = "Open video";
+      openVideo.target = "_blank";
+      openVideo.rel = "noopener";
+      openVideo.title = "Open video in a new tab";
       openVideo.addEventListener("click", (event) => {
         event.stopPropagation();
         if (event.defaultPrevented || event.button !== 0 ||
             event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
+        // Let Chrome follow the link in a new tab. Stop the old audio first.
         closePreview();
-        location.assign(openVideo.href);
       }, { signal });
       actions.append(fullscreenButton, openVideo);
       Object.assign(current, { player, media, area, listeners, actions });

@@ -71,20 +71,6 @@ ytd-video-preview .quick-summary-preview-actions > :is(button, a):focus-visible 
   outline-offset: 2px;
 }
 
-ytd-video-preview .quick-summary-preview-actions > .quick-summary-captions {
-  min-width: 84px;
-}
-
-ytd-video-preview .quick-summary-preview-actions > .quick-summary-captions[aria-pressed="true"] {
-  background: #d6f77d;
-  color: #222914;
-}
-
-ytd-video-preview .quick-summary-preview-actions > .quick-summary-captions:disabled {
-  color: #c0c0c0;
-  cursor: default;
-}
-
 ytd-video-preview:fullscreen {
   background: black;
   border-radius: 0;
@@ -128,13 +114,22 @@ ytd-video-preview:fullscreen video {
   cursor: pointer;
 }
 
-/* Only replace the native strip in a pinned, small preview. Leave ads and
-   YouTube's full-screen controls alone. */
-ytd-video-preview:fullscreen .quick-summary-playback,
+/* Use the same controls at both sizes. Leave YouTube's ad controls alone. */
 ytd-video-preview:has(.ad-showing, .ad-interrupting) .quick-summary-playback,
-ytd-video-preview:not(:fullscreen):has(.quick-summary-playback):not(:has(.ad-showing, .ad-interrupting))
-  :is(.ytPlayerProgressBarHost, .ytp-progress-bar-container, .ytInlinePlayerControlsTimeDisplay, .ytmMuteButtonButton) {
+ytd-video-preview:has(.quick-summary-playback):not(:has(.ad-showing, .ad-interrupting))
+  :is(.ytPlayerProgressBarHost, .ytp-progress-bar-container, .ytInlinePlayerControlsTimeDisplay,
+      .ytInlinePlayerControlsTopRightControlsCircleButton:has(ytm-mute-button), .ytmMuteButtonButton),
+ytd-video-preview:fullscreen:has(.quick-summary-playback):not(:has(.ad-showing, .ad-interrupting))
+  :is(.ytInlinePlayerControlsTopRightControlsCircleButton:has(ytm-closed-captioning-button),
+      .ytmClosedCaptioningButtonButton, .ytp-subtitles-button, .ytp-mute-button, .ytp-unmute) {
   display: none !important;
+}
+
+.quick-summary-tools { display: contents; }
+.quick-summary-rail {
+  position: relative;
+  grid-column: 1 / -1;
+  display: flex;
 }
 
 ytd-video-preview .quick-summary-playback {
@@ -187,6 +182,7 @@ ytd-video-preview .quick-summary-playback {
 
 .quick-summary-playback input[type="range"] {
   --qs-color: #d6f77d;
+  --qs-thumb: 12px;
   appearance: none;
   box-sizing: border-box;
   height: 22px;
@@ -201,12 +197,11 @@ ytd-video-preview .quick-summary-playback {
 }
 
 .quick-summary-playback input.quick-summary-volume { --qs-color: white; }
-.quick-summary-playback .quick-summary-seek { grid-column: 1 / -1; }
 .quick-summary-playback input:disabled { opacity: .48; cursor: default; }
-.quick-summary-playback :is(button, input):focus-visible { outline: 2px solid #d6f77d; outline-offset: 1px; }
+.quick-summary-playback :is(button, input, select):focus-visible { outline: 2px solid #d6f77d; outline-offset: 1px; }
 .quick-summary-playback input::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 4px;
+  height: var(--qs-track, 4px);
+  border-radius: 5px;
   background: linear-gradient(to right, var(--qs-color) var(--qs-level), #ffffff60 var(--qs-level));
 }
 
@@ -224,8 +219,8 @@ ytd-video-preview .quick-summary-playback {
 .quick-summary-time-tooltip {
   display: none;
   position: absolute;
-  bottom: 52px;
-  margin-left: -33px;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
   min-width: 52px;
   padding: 4px 7px;
   border-radius: 6px;
@@ -260,4 +255,160 @@ ytd-video-preview:not(:fullscreen)[data-quick-summary-next^="Preview playing"]:h
     font-size: 11px;
     padding-inline: 5px;
   }
+}
+
+/* Keep the center of the full-screen video clickable. Only the actual
+   controls receive pointer events above the picture. */
+ytd-video-preview:fullscreen {
+  --qs-edge: clamp(16px, 2vw, 40px);
+  --qs-controls-height: clamp(96px, 12vh, 140px);
+}
+ytd-video-preview:fullscreen[data-quick-summary-next]::after {
+  left: var(--qs-edge);
+  top: 12px;
+}
+ytd-video-preview:fullscreen .quick-summary-preview-actions {
+  left: var(--qs-edge);
+  top: 42px;
+  gap: 8px;
+}
+ytd-video-preview:fullscreen .quick-summary-preview-actions > :is(button, a) {
+  min-height: 44px;
+  border-radius: 10px;
+  padding: 8px 16px;
+  font-size: 16px;
+}
+ytd-video-preview:fullscreen .quick-summary-playback {
+  inset: 0;
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr 36px 26px;
+  padding: 0 var(--qs-edge) calc(var(--qs-controls-height) - 80px);
+  pointer-events: none;
+  background: linear-gradient(to top, #000d, #0009 50px, transparent calc(var(--qs-controls-height) + 26px));
+  font-size: 18px;
+}
+ytd-video-preview:fullscreen .quick-summary-rail {
+  grid-row: 2;
+  pointer-events: auto;
+}
+ytd-video-preview:fullscreen .quick-summary-time {
+  grid-row: 3;
+  justify-self: start;
+}
+ytd-video-preview:fullscreen .quick-summary-playback input[type="range"] {
+  --qs-track: 7px;
+  --qs-thumb: 19px;
+  height: 36px;
+}
+ytd-video-preview:fullscreen .quick-summary-time-tooltip {
+  font-size: 16px;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+ytd-video-preview:fullscreen:has(.quick-summary-playback):not(:has(.ad-showing, .ad-interrupting))
+  .ytp-caption-window-container {
+  bottom: var(--qs-controls-height) !important;
+  height: calc(100% - var(--qs-controls-height)) !important;
+}
+
+ytd-video-preview:fullscreen .quick-summary-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: absolute;
+  top: 16px;
+  right: var(--qs-edge);
+  max-width: calc(100% - 2 * var(--qs-edge));
+  padding: 4px 8px;
+  background: #101214ee;
+  border: 1px solid #ffffff50;
+  border-radius: 16px;
+  box-sizing: border-box;
+  box-shadow: 0 4px 16px #0003;
+  pointer-events: auto;
+}
+ytd-video-preview:fullscreen .quick-summary-tools :is(.quick-summary-mute, .quick-summary-cc) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: white;
+  cursor: pointer;
+}
+ytd-video-preview:fullscreen .quick-summary-mute svg {
+  width: 36px;
+  height: 36px;
+}
+ytd-video-preview:fullscreen .quick-summary-tools input.quick-summary-volume {
+  width: clamp(94px, 12vw, 200px);
+  margin-right: 8px;
+}
+ytd-video-preview:fullscreen .quick-summary-tools .quick-summary-cc {
+  font: 800 21px/1 system-ui, sans-serif;
+  letter-spacing: -1px;
+  outline: 2px solid currentColor;
+  outline-offset: -9px;
+}
+ytd-video-preview:fullscreen .quick-summary-cc[aria-pressed="true"] { color: #d6f77d; }
+ytd-video-preview:fullscreen .quick-summary-cc:disabled { opacity: .42; cursor: default; }
+ytd-video-preview:fullscreen .quick-summary-tools :is(button:enabled, select:enabled):hover {
+  background-color: #ffffff26;
+}
+ytd-video-preview:fullscreen .quick-summary-cc:focus-visible { box-shadow: 0 0 0 2px #d6f77d; }
+.quick-summary-resolution {
+  position: relative;
+  min-width: 0;
+  color: white;
+}
+/* A display icon labels the native resolution menu. The entire label,
+   including the icon, is part of the select's hit area. */
+.quick-summary-resolution::before,
+.quick-summary-resolution::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.quick-summary-resolution::before {
+  top: 14px;
+  left: 9px;
+  width: 23px;
+  height: 15px;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+}
+.quick-summary-resolution::after {
+  top: 36px;
+  left: 15px;
+  width: 15px;
+  height: 2px;
+  background: currentColor;
+}
+.quick-summary-quality {
+  box-sizing: border-box;
+  max-width: 100%;
+  height: 52px;
+  padding: 0 5px 0 42px;
+  font: 600 16px/1.2 system-ui, sans-serif;
+  color: white;
+  color-scheme: dark;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+}
+.quick-summary-quality option { background: #191b1d; color: white; }
+.quick-summary-quality:disabled { opacity: .7; cursor: default; }
+@media (max-width: 920px) {
+  ytd-video-preview:fullscreen .quick-summary-tools { top: 96px; }
+}
+@media (max-width: 500px) {
+  ytd-video-preview:fullscreen .quick-summary-tools { gap: 2px; padding: 2px; }
+  ytd-video-preview:fullscreen .quick-summary-tools input.quick-summary-volume { margin-right: 0; }
+  .quick-summary-quality { padding-left: 6px; font-size: 14px; }
+  .quick-summary-resolution::before, .quick-summary-resolution::after { display: none; }
 }

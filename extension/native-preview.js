@@ -4,6 +4,7 @@
   let pinnedRenderer;
   let requestedOpen;
   let restoringShortSound;
+  let captionChoice;
 
   // Open the shared inline player only in response to an extension-handled click.
   // Ignore native hover requests and keep hover termination away from a pinned player.
@@ -23,6 +24,7 @@
   document.addEventListener("quick-summary-release-thumbnail", () => {
     const renderer = pinnedRenderer;
     pinnedRenderer = undefined;
+    captionChoice = undefined;
     restoringShortSound = undefined;
     if (!renderer?.isConnected) return;
     renderer.dispatchEvent(new CustomEvent("yt-action", {
@@ -69,7 +71,7 @@
     const button = event.target;
     const preview = document.fullscreenElement;
     if (!pinnedRenderer || !preview?.matches("ytd-video-preview[data-quick-summary-next]") ||
-        !(button instanceof HTMLButtonElement) || !button.matches(".quick-summary-captions") ||
+        !(button instanceof HTMLButtonElement) || !button.matches(".quick-summary-cc") ||
         !preview.contains(button)) return;
 
     const player = preview.querySelector("#inline-preview-player");
@@ -81,10 +83,12 @@
       (button.hasAttribute("aria-pressed") || player.isSubtitlesOn() ||
         player.getOption?.("captions", "tracklist")?.length > 0 ||
         !!preview.querySelector(".ytmClosedCaptioningButtonButton[aria-pressed]:not(:disabled)"));
-    if (available && event.detail === true) {
-      // Toggling YouTube's own CC button also changes the saved watch-page preference.
-      if (player.isSubtitlesOn()) player.unloadModule("captions");
-      else player.loadModule("captions");
+    // Seeking or switching quality can reload captions. Reapply only a choice
+    // made for this preview, without changing the watch-page preference.
+    if (available && event.detail === true) captionChoice = !player.isSubtitlesOn();
+    if (available && captionChoice !== undefined && player.isSubtitlesOn() !== captionChoice) {
+      if (captionChoice) player.loadModule("captions");
+      else player.unloadModule("captions");
     }
 
     const enabled = available && player.isSubtitlesOn();
@@ -93,9 +97,87 @@
     button.disabled = !available;
     if (available) button.setAttribute("aria-pressed", state);
     else button.removeAttribute("aria-pressed");
-    button.textContent = !available ? "CC" : enabled ? "CC on" : "CC off";
     button.title = !available ? "Closed captions unavailable for this preview" :
       enabled ? "Turn off closed captions" : "Turn on closed captions";
+  });
+
+  // Restrict choices to streams offered by this preview. Some player builds
+  // provide resolution labels with a frame rate, others only provide IDs.
+  const resolutions = {
+    tiny: "144p", small: "240p", medium: "360p", large: "480p",
+    hd720: "720p", hd1080: "1080p", hd1440: "1440p", hd2160: "2160p",
+    hd2880: "2880p", hd4320: "4320p"
+  };
+  function qualityOptions(player) {
+    const data = player.getAvailableQualityData?.();
+    const levels = Array.isArray(data) && data.length ? data :
+      (player.getAvailableQualityLevels?.() ?? []).map(quality => ({ quality }));
+    const choices = new Map();
+    for (const { quality, qualityLabel, isPlayable } of levels) {
+      if (isPlayable === false || quality === "auto" || !quality) continue;
+      const label = qualityLabel || resolutions[quality];
+      if (label) choices.set(quality, label);
+    }
+    return choices;
+  }
+
+  function switchQuality(player, quality) {
+    const video = player.querySelector("video");
+    if (!video) return;
+    const position = video.currentTime;
+    const seekable = Number.isFinite(video.duration);
+    // YouTube synchronously writes its site-wide setting even in a preview.
+    // Keep the user's watch-page choice and change only this player's stream.
+    const key = "yt-player-quality";
+    let previous;
+    try { previous = localStorage.getItem(key); } catch { /* Site storage is disabled. */ }
+    try {
+      player.setPlaybackQualityRange(quality, quality);
+      // A new source can reset the media clock to zero.
+      if (seekable && Math.abs(video.currentTime - position) > 0.4) player.seekTo?.(position, true);
+    } finally {
+      if (previous !== undefined && localStorage.getItem(key) !== previous) {
+        if (previous === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous);
+      }
+    }
+  }
+
+  document.addEventListener("quick-summary-preview-quality", (event) => {
+    const menu = event.target;
+    const host = document.fullscreenElement;
+    if (!pinnedRenderer || !host?.matches("ytd-video-preview[data-quick-summary-next]") ||
+        !(menu instanceof HTMLSelectElement) || !menu.matches(".quick-summary-quality") ||
+        !host.contains(menu)) return;
+    const player = host.querySelector("#inline-preview-player");
+    if (!player || player.matches(".ad-showing, .ad-interrupting")) return;
+    try {
+      const choices = qualityOptions(player);
+      const editable = choices.size > 1 && typeof player.setPlaybackQualityRange === "function";
+      const choice = menu.value;
+      if (event.detail === true && editable && (choice === "auto" || choices.has(choice))) {
+        switchQuality(player, choice);
+      }
+      const current = choices.get(player.getPlaybackQuality?.());
+      const auto = current ? "Auto (" + current + ")" : "Auto";
+      const options = [...choices];
+      if (menu.length !== options.length + 1 || options.some(([id, label], index) =>
+        menu.options[index + 1].value !== id || menu.options[index + 1].text !== label)) {
+        menu.replaceChildren(new Option(auto, "auto"), ...options.map(([id, label]) => new Option(label, id)));
+      } else if (menu.options[0].text !== auto) {
+        menu.options[0].text = auto;
+      }
+      const preferred = player.getPreferredQuality?.() ?? menu.value;
+      const selected = choices.has(preferred) ? preferred : "auto";
+      if (menu.value !== selected) menu.value = selected;
+      menu.disabled = !editable;
+      menu.title = editable ? "Preview resolution" + (current ? " · Playing " + current : "") :
+        "Only automatic quality is available for this preview";
+    } catch {
+      // A missing player API must never break playback or other controls.
+      menu.disabled = true;
+      menu.title = "Resolution unavailable for this preview";
+    }
   });
 
   function findPageLockup(anchor, id) {

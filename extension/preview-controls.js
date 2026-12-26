@@ -41,7 +41,50 @@ function addPreviewControls(current, formatTime) {
   svg.append(speaker, waves);
   mute.append(svg);
   const volume = range("volume", "Preview volume");
-  bar.append(time, mute, volume, seek, tip);
+  const tools = element("div", "tools");
+  const rail = element("div", "rail");
+  tools.append(mute, volume);
+  rail.append(seek, tip);
+  bar.append(time, tools, rail);
+
+  const captions = element("button", "cc");
+  captions.type = "button";
+  captions.setAttribute("aria-label", "Closed captions");
+  captions.textContent = "CC";
+  captions.title = "Closed captions unavailable for this preview";
+  captions.disabled = true;
+  const picker = element("label", "resolution");
+  const quality = element("select", "quality");
+  quality.setAttribute("aria-label", "Preview resolution");
+  quality.disabled = true;
+  quality.add(new Option("Auto", "auto"));
+  picker.append(quality);
+  const signalPlayer = (control, name, change = false) => {
+    control.dispatchEvent(new CustomEvent("quick-summary-preview-" + name, {
+      bubbles: true, detail: change
+    }));
+  };
+  captions.addEventListener("click", () => signalPlayer(captions, "captions", true), { signal });
+  quality.addEventListener("change", (event) => {
+    if (event.isTrusted) signalPlayer(quality, "quality", true);
+  }, { signal });
+  function syncFullscreen() {
+    if (document.fullscreenElement !== player) return;
+    signalPlayer(captions, "captions");
+    signalPlayer(quality, "quality");
+  }
+  player.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement === player) {
+      tools.append(captions, picker);
+      syncFullscreen();
+    } else {
+      captions.remove();
+      picker.remove();
+    }
+    sync();
+  }, { signal });
+  // The player can load quality levels and caption tracks after entering full screen.
+  player.addEventListener("timeupdate", syncFullscreen, { capture: true, signal });
   player.append(bar);
   signal.addEventListener("abort", () => bar.remove(), { once: true });
   for (const type of ["click", "dblclick", "pointerdown", "mousedown", "touchstart"]) {
@@ -50,6 +93,7 @@ function addPreviewControls(current, formatTime) {
 
   let scrubbing = false;
   let lastVolume = 1;
+  let mutedByUser = false;
   const clock = (seconds) => formatTime(Math.floor(seconds));
   function renderTime(value, total) {
     const text = clock(value) + " / " + clock(total);
@@ -78,7 +122,9 @@ function addPreviewControls(current, formatTime) {
         paint(seek);
       }
     }
-    if (video.volume > 0) lastVolume = video.volume;
+    // A late Shorts startup event or a new quality stream can reset the media.
+    if (mutedByUser && !video.muted) video.muted = true;
+    if (!mutedByUser && video.volume > 0) lastVolume = video.volume;
     const level = video.muted ? 0 : Math.round(video.volume * 100);
     volume.value = String(level);
     volume.title = level + "%";
@@ -95,9 +141,10 @@ function addPreviewControls(current, formatTime) {
   seek.addEventListener("pointermove", (event) => {
     if (seek.disabled) return;
     const r = seek.getBoundingClientRect();
-    const fraction = Math.max(0, Math.min(1, (event.clientX - r.left - 6) / Math.max(1, r.width - 12)));
+    const diameter = parseFloat(getComputedStyle(seek).getPropertyValue("--qs-thumb")) || 12;
+    const fraction = Math.max(0, Math.min(1, (event.clientX - r.left - diameter / 2) / Math.max(1, r.width - diameter)));
     tip.textContent = clock(Number(seek.min) + fraction * (Number(seek.max) - Number(seek.min)));
-    tip.style.left = "clamp(36px, " + (100 * fraction) + "%, calc(100% - 36px))";
+    tip.style.left = "clamp(46px, " + (100 * fraction) + "%, calc(100% - 46px))";
   }, { signal });
   seek.addEventListener("input", () => {
     scrubbing = true;
@@ -121,6 +168,7 @@ function addPreviewControls(current, formatTime) {
     const video = media();
     if (!video) return;
     current.stopAutomaticSound();
+    mutedByUser = level === 0;
     if (level > 0) {
       if (video.muted) video.dispatchEvent(new Event("quick-summary-enable-preview-sound", { bubbles: true }));
       video.volume = level;
@@ -130,7 +178,8 @@ function addPreviewControls(current, formatTime) {
     sync();
   }
   volume.addEventListener("input", () => adjustVolume(volume.valueAsNumber / 100), { signal });
-  mute.addEventListener("click", () => adjustVolume(volume.valueAsNumber ? 0 : lastVolume), { signal });
+  current.toggleMute = () => adjustVolume(volume.valueAsNumber ? 0 : lastVolume);
+  mute.addEventListener("click", current.toggleMute, { signal });
   for (const type of ["timeupdate", "durationchange", "loadedmetadata", "volumechange", "seeked", "playing"]) {
     player.addEventListener(type, sync, { capture: true, signal });
   }

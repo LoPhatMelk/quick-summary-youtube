@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {setTimeout} from 'node:timers/promises';
+import {checkOpenVideo} from './check-open-video.mjs';
 import {launch,page} from './chrome-test.mjs';
 
 const chrome=await launch();
@@ -207,25 +208,8 @@ try {
             href:link.href};
         })()`);
         for(const expand of [false,true]){
-          let watchPoint=point;
-          if(expand){
-            await p.evaluate('history.back(); true');
-            watchPoint=null;
-            for(let i=0;i<35&&!watchPoint;i++){
-              await setTimeout(150);
-              watchPoint=await p.evaluate(`(() => {
-                if(location.href!==${JSON.stringify(url)})return null;
-                const thumb=document.querySelector('a#thumbnail[href*="${watchId}"]');
-                if(!thumb?.closest('ytd-video-renderer')?.data?.inlinePlaybackEndpoint)return null;
-                const r=thumb.getBoundingClientRect();
-                return r.height?{x:r.x+r.width/2,y:r.y+r.height/2}:null;
-              })()`);
-            }
-            assert.ok(watchPoint);
-            await setTimeout(300);
-          }
           assert.equal(await p.evaluate('location.href'),url);
-          await click(watchPoint);
+          await click(point);
           await waitForPreview(watchId);
           if(expand){
             await click(await button());
@@ -235,17 +219,7 @@ try {
           const open=await readOpenLink();
           assert.ok(open.hit && open.nextToFullscreen && open.label==='Open video',JSON.stringify(open));
           assert.equal(new URL(open.href).searchParams.get('v'),watchId);
-          await click(open);
-          let watchPage;
-          for(let i=0;i<36;i++){
-            await setTimeout(155);
-            watchPage=await p.evaluate("location.pathname==='/watch' && !!document.querySelector('ytd-watch-flexy') && !document.fullscreenElement");
-            if(watchPage)break;
-          }
-          assert.ok(watchPage);
-          assert.equal(await p.evaluate('new URL(location.href).searchParams.get("v")'),watchId);
-          assert.equal(await visiblePreview(),false);
-          console.log(`Open video took the same tab from ${expand?'full screen':'the thumbnail'} to the normal YouTube watch page.`);
+          await checkOpenVideo(chrome, p, () => click(open), open.href);
         }
       }
       process.exitCode=0;

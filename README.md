@@ -2,6 +2,8 @@
 
 Quick Summary plays YouTube videos and Shorts inside their thumbnails. Drag the timeline to skip around or adjust the volume beside the speaker. Right-click a thumbnail or playing preview to save it for later or request a caption-based recap and title match verdict in the Chrome side panel.
 
+Full-screen previews include volume, captions, and a choice of available resolutions. **Open video** opens the video in a new tab and keeps your place in the feed.
+
 ## Install from source
 
 Open `chrome://extensions`, turn on **Developer mode**, and use **Load unpacked** to select the `extension` directory. See the [extension guide](extension/README.md) for controls and Chrome requirements.

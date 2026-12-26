@@ -14,6 +14,8 @@ Starting with version 1.1.15, Quick Summary stores completed recap video IDs in 
 
 Starting with version 1.1.20, choosing **Save for later** stores the video ID, title, whether it is a Short, and the time you saved it in extension local storage in this Chrome profile. Quick Summary uses those details to display your saved list and open videos you select. The list stays on this device across restarts. Remove individual entries with **×** in the **Saved** tab. Uninstalling the extension removes the list. Saving a video does not add it to a YouTube playlist or request a recap.
 
+Starting with version 1.1.21, the full-screen player reads the resolutions YouTube offers for the current preview. When you choose a resolution, Quick Summary temporarily reads YouTube's saved quality preference so it can restore it after the change. It does not save a copy of that preference.
+
 When you request a recap, the extension opens a muted background YouTube tab to read available captions and closes the tab after the request. Your browser makes the YouTube requests needed to load or preview the selected video. Google's handling of activity on YouTube and Chrome is described in the [Google Privacy Policy](https://policies.google.com/privacy).
 
 ## Sharing and use

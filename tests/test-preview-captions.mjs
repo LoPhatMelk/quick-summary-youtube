@@ -64,12 +64,14 @@ async function checkPreview(chrome, query, path, captioned) {
     const host = document.querySelector("ytd-video-preview[data-quick-summary-next]");
     const player = host?.querySelector("#inline-preview-player");
     const media = host?.querySelector("video");
-    const cc = host?.querySelector(".quick-summary-captions");
+    const cc = host?.querySelector(".quick-summary-cc");
     const settings = localStorage.getItem("yt-player-caption-persistence");
     return {
       url: location.href, full: !!host && document.fullscreenElement === host,
       time: media?.currentTime, paused: media?.paused, muted: media?.muted,
       ad: player?.classList.contains("ad-showing"), enabled: player?.isSubtitlesOn?.(),
+      count: [...(host?.querySelectorAll(".quick-summary-cc,.quick-summary-captions,.ytmClosedCaptioningButtonButton,.ytp-subtitles-button") ?? [])]
+        .filter(b => b.checkVisibility({checkVisibilityCSS:true}) && b.getBoundingClientRect().width > 0).length,
       button: cc?.textContent, pressed: cc?.getAttribute("aria-pressed"), disabled: cc?.disabled,
       preference: settings && JSON.parse(settings).data
     };
@@ -81,12 +83,12 @@ async function checkPreview(chrome, query, path, captioned) {
   assert.equal(inline.button, undefined, "Keep CC out of the thumbnail controls.");
   await click(".quick-summary-fullscreen");
   const matches = (s, on) => s.full && !s.disabled && s.enabled === on &&
-    s.pressed === String(on) && s.button === (on ? "CC on" : "CC off");
-  let current = await waitFor(read, s => captioned ? matches(s, true) : s.full && s.disabled,
+    s.pressed === String(on) && s.button === "CC" && s.count === 1;
+  let current = await waitFor(read, s => captioned ? matches(s, true) : s.full && s.disabled && s.count === 1,
     "The CC button should reflect YouTube caption availability.");
   for (const on of captioned ? [false, true] : [false]) {
     const before = current;
-    await click(".quick-summary-captions");
+    await click(".quick-summary-cc");
     current = await waitFor(read, s => !s.paused && s.time > before.time + 0.45 &&
       (captioned ? matches(s, on) : s.full && s.disabled && !s.enabled),
       "Clicking CC should keep playback running with the expected caption state.");
