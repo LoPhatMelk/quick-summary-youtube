@@ -12,7 +12,15 @@ export async function checkFullscreenControls({ feed, read, click, drag, wait })
     const cc = h.querySelector(".quick-summary-cc");
     const captions = h.querySelector(".ytp-caption-window-container")?.getBoundingClientRect();
     const seek = box("seek");
+    const actions = box("preview-actions"), tools = box("tools");
+    const exit = box("fullscreen"), open = box("open-video");
     return {
+      bars: [actions, tools, exit, open, box("mute"), box("cc")].map(r => r && [r.x, r.y, r.width, r.height]),
+      matchingBars: actions && tools && exit && open && cc &&
+        actions.height === tools.height && Math.abs(actions.width - tools.width) < 0.1 &&
+        actions.top === tools.top && actions.right < tools.left && Math.abs(exit.width - open.width) < 0.1 &&
+        exit.height === box("mute").height && open.height === box("cc").height &&
+        [...h.querySelectorAll(".quick-summary-preview-actions > *")].every(el => el.scrollWidth <= el.clientWidth),
       enabled: menu && !menu.disabled, selected: menu?.value,
       offered: [...(menu?.options || [])].map(o => o.value),
       choices: p?.getAvailableQualityData?.()?.filter(q => q.isPlayable !== false).map(q => q.quality),
@@ -29,6 +37,16 @@ export async function checkFullscreenControls({ feed, read, click, drag, wait })
   const layout = await wait(screen, s => s.enabled && s.playing && s.timelineClear,
     "The full-screen timeline must clear the captions and time label");
   assert.ok(layout.speakerSize >= 48 && layout.ccSize >= 48 && layout.volumeWidth > 100);
+  assert.ok(layout.matchingBars, "Top controls should be aligned " + JSON.stringify(layout.bars));
+  await click("ytd-video-preview:fullscreen video");
+  const paused = await wait(read, s => !s.playing && s.visible, "Clicking the picture should pause");
+  await pause(650);
+  const held = await read();
+  assert.ok(!held.playing && Math.abs(paused.time - held.time) < 0.1 && (await screen()).matchingBars,
+    "Remain paused in full screen");
+  await click("ytd-video-preview:fullscreen video");
+  await wait(read, s => s.playing && s.time > paused.time + 0.25 && s.time < paused.time + 2,
+    "Clicking the picture again should resume at the same point");
   if (layout.choices) assert.deepEqual(layout.offered, ["auto", ...new Set(layout.choices)]);
   if (layout.ccEnabled && layout.ccAvailable) await click(".quick-summary-cc");
   await drag(".quick-summary-volume", 0.57);
@@ -63,7 +81,8 @@ export async function checkFullscreenControls({ feed, read, click, drag, wait })
   await click(".quick-summary-mute");
   await wait(read, s => s.playing && !s.muted && s.level === sound.level, "Restore previous full-screen volume");
   await click(".quick-summary-fullscreen");
-  await wait(read, s => s.playing && s.visible && s.level === sound.level, "Return to the small player");
+  await wait(read, s => !s.playing && !s.visible, "Exit full screen must stop the preview");
+  assert.ok(await feed.evaluate('![...document.querySelectorAll("ytd-video-preview video")].some(v=>!v.paused)'));
   await wait(() => feed.evaluate("!document.fullscreenElement"), Boolean, "Exit full screen");
-  console.log("Full-screen layout, sound, seek, quality change to", changed.size + "p and Auto passed.");
+  console.log("Full-screen layout, pause/resume, stop on exit, sound, seek, quality change to", changed.size + "p and Auto passed.");
 }

@@ -2,7 +2,7 @@
   let preview;
   // Register before YouTube's shortcut handlers can consume the mute key.
   window.addEventListener("keydown", (event) => {
-    if (event.target.closest?.(".quick-summary-playback") &&
+    if (event.target.closest?.(".quick-summary-playback, .quick-summary-finish, .quick-summary-preview-actions") &&
         ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", " ", "Enter"].includes(event.key)) {
       event.stopImmediatePropagation();
       return;
@@ -144,7 +144,7 @@
     current.actions?.remove();
     current.anchor.removeAttribute(nextAttribute);
     current.player?.removeAttribute(nextAttribute);
-    (current.media ?? current.startingMedia)?.pause();
+    (current.player?.querySelector("video") ?? current.media ?? current.startingMedia)?.pause();
     if (document.fullscreenElement === current.player) {
       document.exitFullscreen().catch(() => {});
     }
@@ -156,6 +156,142 @@
     route = location.href;
     closePreview();
     scheduleWatchedMarks();
+  }
+
+  function addFullscreenPlayback(current, fullscreenButton) {
+    const { player, listeners: { signal } } = current;
+    const video = () => player.querySelector("video");
+    const expanded = () => document.fullscreenElement === player;
+    const isAd = () => player.querySelector(".ad-showing, .ad-interrupting");
+    const updateLabel = () => {
+      if (preview !== current) return;
+      const label = !expanded() ? "Preview playing · click to stop" :
+        current.paused ? "Paused · click to resume" : "Preview playing · click to pause";
+      if (player.dataset.quickSummaryNext !== label) player.dataset.quickSummaryNext = label;
+    };
+
+    fullscreenButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (expanded()) {
+        closePreview();
+        return;
+      }
+      player.requestFullscreen().catch(() => {
+        if (preview === current) player.dataset.quickSummaryNext = "Full screen unavailable · click to stop";
+      });
+    }, { signal });
+    let looping;
+    player.addEventListener("fullscreenchange", () => {
+      if (!expanded()) {
+        closePreview();
+        return;
+      }
+      fullscreenButton.textContent = "Exit full screen";
+      updateLabel();
+      // A looping video never sends ended. Restore the native setting on release.
+      if (video()?.loop) {
+        looping = video();
+        looping.loop = false;
+      }
+    }, { signal });
+    signal.addEventListener("abort", () => {
+      current.finish?.remove();
+      if (looping) looping.loop = true;
+    }, { once: true });
+
+    // Reactivating a retired preview can replace or interrupt the first
+    // play() request. Wait for the active video's actual playing event.
+    let replaying = false;
+    player.addEventListener("playing", event => {
+      if (event.target !== video() || isAd()) return;
+      if (current.paused || (current.finish && !replaying)) {
+        event.target.pause();
+        return;
+      }
+      replaying = false;
+      current.finish?.remove();
+      current.finish = undefined;
+      updateLabel();
+    }, { capture: true, signal });
+    const resume = media => {
+      current.paused = false;
+      media.play().catch(() => {
+        // The native player may still be loading another media element.
+        if (!current.finish && media === video() && media.paused) {
+          current.paused = true;
+          updateLabel();
+        }
+      });
+    };
+    current.togglePlayback = () => {
+      const media = video();
+      if (!media || current.finish) return;
+      if (media.paused) {
+        resume(media);
+      } else {
+        current.paused = true;
+        media.pause();
+        updateLabel();
+      }
+    };
+
+    function showFinish() {
+      if (current.finish) return;
+      current.stopAutomaticSound();
+      const finish = document.createElement("div");
+      current.finish = finish;
+      finish.className = "quick-summary-finish";
+      finish.setAttribute("role", "group");
+      finish.setAttribute("aria-label", "Preview finished");
+      const card = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = "Preview finished";
+      const replay = document.createElement("button");
+      replay.type = "button";
+      replay.className = "quick-summary-replay";
+      replay.textContent = "Replay";
+      const exit = document.createElement("button");
+      exit.type = "button";
+      exit.className = "quick-summary-exit";
+      exit.textContent = "Exit";
+      finish.addEventListener("click", event => event.stopPropagation());
+      exit.addEventListener("click", closePreview);
+      replay.addEventListener("click", () => {
+        if (preview !== current) return;
+        // Seeking into the final second can retire the native player before
+        // ended. Ask YouTube to reactivate this same thumbnail in that case.
+        if (player.querySelector("#inline-preview-player.ended-mode")) current.requestPlayer();
+        const media = video();
+        if (!media) return;
+        replaying = true;
+        media.currentTime = 0;
+        resume(media);
+      });
+      card.append(title, replay, exit);
+      finish.append(card);
+      player.append(finish);
+      replay.focus({ preventScroll: true });
+    }
+
+    // YouTube retires the entire preview on the final pause, even before
+    // ended. Keep that last frame only for the full-screen decision.
+    const onFinish = event => {
+      const media = event.target;
+      if (!(media instanceof HTMLVideoElement) || (!media.ended && !media.paused) ||
+          media !== video() || isAd()) return;
+      if (!expanded()) {
+        if (event.type === "ended") closePreview();
+        return;
+      }
+      if (!media.ended && !(media.paused && media.duration - media.currentTime <= 1 &&
+          media.closest("#inline-preview-player.ended-mode"))) return;
+      event.stopImmediatePropagation();
+      showFinish();
+    };
+    for (const name of ["timeupdate", "pause", "ended"]) {
+      player.addEventListener(name, onFinish, { capture: true, signal });
+    }
+    updateLabel();
   }
 
   function pinWhenReady(current) {
@@ -180,18 +316,6 @@
       fullscreenButton.type = "button";
       fullscreenButton.className = "quick-summary-fullscreen";
       fullscreenButton.textContent = "Full screen";
-      fullscreenButton.addEventListener("click", (event) => {
-        event.stopPropagation();
-        const transition = document.fullscreenElement === player
-          ? document.exitFullscreen()
-          : player.requestFullscreen();
-        transition.catch(() => {
-          if (preview === current) player.dataset.quickSummaryNext = "Full screen unavailable · click to stop";
-        });
-      }, { signal });
-      player.addEventListener("fullscreenchange", () => {
-        fullscreenButton.textContent = document.fullscreenElement === player ? "Exit full screen" : "Full screen";
-      }, { signal });
 
       const openVideo = document.createElement("a");
       openVideo.className = "quick-summary-open-video";
@@ -239,25 +363,24 @@
           stopAutomaticSound();
         }
       }, { capture: true, signal });
+      addFullscreenPlayback(current, fullscreenButton);
       addPreviewControls(current, formatTime);
 
       // Chrome may pause a muted video when its tab becomes hidden.
       let retriedInBackground = false;
       media.addEventListener("pause", () => {
-        if (media.ended || retriedInBackground || (!document.hidden && document.hasFocus())) return;
+        if (current.paused || current.finish || media.ended || retriedInBackground || (!document.hidden && document.hasFocus())) return;
         retriedInBackground = true;
         play();
       }, { signal });
       const resumeOnReturn = () => {
         if (document.hidden || !retriedInBackground) return;
         retriedInBackground = false;
-        if (media.paused && !media.ended) play();
+        if (media.paused && !media.ended && !current.paused && !current.finish) play();
       };
       document.addEventListener("visibilitychange", resumeOnReturn, { signal });
       window.addEventListener("focus", resumeOnReturn, { signal });
-      media.addEventListener("ended", closePreview, { signal });
       current.anchor.dataset.quickSummaryNext = "Click to stop";
-      player.dataset.quickSummaryNext = "Preview playing · click to stop";
       clearInterval(current.timer);
       return true;
     }
@@ -275,6 +398,7 @@
       bubbles: true,
       cancelable: true
     }));
+    current.requestPlayer = requestPlayer;
     let accepted = requestPlayer();
     if (accepted && pinWhenReady(current)) return;
 
@@ -309,6 +433,15 @@
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !chrome.runtime?.id) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
+    if (preview?.player && document.fullscreenElement === preview.player) {
+      if (!preview.player.contains(target) || target.closest("button, a.quick-summary-open-video, input, select, " +
+          ".quick-summary-playback, .quick-summary-preview-actions, .quick-summary-finish, [role=slider]") ||
+          preview.player.querySelector(".ad-showing, .ad-interrupting")) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      preview.togglePlayback();
+      return;
+    }
     const clicked = target.closest(thumbnails + ", " + hoverLink);
     const control = target.closest("button, [role=button], input, [role=slider]");
     if (!clicked || target.closest(timeline) || (control && clicked.contains(control))) return;
@@ -318,7 +451,7 @@
     resetForNavigation();
 
     const current = preview;
-    // The inline player sits above the thumbnail and remains clickable in full screen.
+    // In the feed a second click still stops the thumbnail.
     if (current?.id === id && (current.anchor === clicked || clicked.matches(hoverLink))) {
       event.preventDefault();
       event.stopImmediatePropagation();

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
+import { checkPreviewFinish } from "./check-preview-finish.mjs";
+import { checkCaptionLayout } from "./check-caption-layout.mjs";
 import { launch, page } from "./chrome-test.mjs";
 
 async function waitFor(read, matches, message) {
@@ -67,7 +69,8 @@ async function checkPreview(chrome, query, path, captioned) {
     const cc = host?.querySelector(".quick-summary-cc");
     const settings = localStorage.getItem("yt-player-caption-persistence");
     return {
-      url: location.href, full: !!host && document.fullscreenElement === host,
+      url: location.href, full: !!document.fullscreenElement, pinned: !!host,
+      playing: [...document.querySelectorAll("ytd-video-preview video")].some(v => !v.paused),
       time: media?.currentTime, paused: media?.paused, muted: media?.muted,
       ad: player?.classList.contains("ad-showing"), enabled: player?.isSubtitlesOn?.(),
       count: [...(host?.querySelectorAll(".quick-summary-cc,.quick-summary-captions,.ytmClosedCaptioningButtonButton,.ytp-subtitles-button") ?? [])]
@@ -96,9 +99,14 @@ async function checkPreview(chrome, query, path, captioned) {
     assert.equal(current.muted, before.muted);
     assert.equal(current.preference, before.preference, "Preserve the normal watch-page preference.");
   }
-  await click(".quick-summary-fullscreen");
-  await waitFor(read, s => !s.full && !s.button && !s.paused && s.time > current.time,
-    "Exit full screen should return to the same playing preview without a CC button.");
+  if (captioned) {
+    await checkCaptionLayout(feed);
+    await checkPreviewFinish({ feed, click, waitFor, url: inline.url });
+  } else {
+    await click(".quick-summary-fullscreen");
+  }
+  await waitFor(read, s => !s.full && !s.button && !s.pinned && !s.playing,
+    "Exit full screen should stop playback and remove the preview.");
   console.log(path, captioned ? "CC off and on" : "CC unavailable", "passed with uninterrupted playback.");
   await chrome.send("Target.closeTarget", { targetId: feed.targetId });
 }

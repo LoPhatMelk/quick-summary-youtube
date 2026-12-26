@@ -173,15 +173,8 @@ try {
       assert.ok(Math.abs(x)<5 && Math.abs(y)<5 && width>=screen.width-5 && height>=screen.height-5 && ['contain','scale-down',''].includes(fit),'The video should be sized to the screen with its aspect ratio preserved');
       assert.equal(await p.evaluate('location.href'),url);
       await click(await button());
-      for(let i=0;i<20;i++){
-        await setTimeout(100);
-        if(!await fullscreen() && (await button()).label==='Full screen')break;
-      }
+      for(let i=0;i<20 && await fullscreen();i++) await setTimeout(100);
       assert.equal(await fullscreen(),null);
-      assert.equal((await button()).label,'Full screen');
-      assert.ok((await read()).time>=expanded.time);
-      await click(point);
-      await setTimeout(350);
       assert.equal(await visiblePreview(),false);
       assert.equal(await p.evaluate('location.href'),url);
       await click(point);
@@ -190,12 +183,21 @@ try {
       for(let i=0;i<20 && !await fullscreen();i++) await setTimeout(100);
       const secondScreen=await fullscreen();
       assert.ok(secondScreen);
-      await click({x:secondScreen.width/2,y:secondScreen.height/2});
+      const center={x:secondScreen.width/2,y:secondScreen.height/2};
+      await click(center);
+      await setTimeout(350);
+      const paused=await read();
+      assert.ok(paused.paused && await fullscreen(), 'A click must pause without leaving full screen');
+      await click(center);
+      await setTimeout(550);
+      const resumed=await read();
+      assert.ok(!resumed.paused && resumed.time>paused.time && await fullscreen());
+      await click(await button());
       for(let i=0;i<20 && await fullscreen();i++) await setTimeout(100);
       assert.equal(await fullscreen(),null);
       assert.equal(await visiblePreview(),false);
       assert.equal(await p.evaluate('location.href'),url);
-      console.log('The button entered and exited full screen with continuous playback. Clicking the video again stopped it in place.');
+      console.log('Picture clicks paused and resumed in full screen. Exit stopped playback.');
       if(process.argv.includes('--open-video')){
         const watchId='RD_Jwka9NaY';
         const readOpenLink=()=>p.evaluate(`(() => {

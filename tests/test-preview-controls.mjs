@@ -117,12 +117,14 @@ try {
       assert.equal(sought.level, adjusted.level);
       await wait(read, s => s.playing && s.time > sought.time + 0.25, "Playback should continue after seeking");
     }
-    await checkFullscreenControls({ feed, read, click, drag, wait });
     await save(active + " video", !short);
     assert.equal((await read()).playing, true);
     assert.equal(await panel.evaluate("document.querySelectorAll('#queue .card').length"), 0);
     await click(active + " video");
     await wait(read, s => !s.playing && !s.visible && s.url === originalUrl, "Click to stop without leaving feed");
+    await click(anchor, "left", true);
+    await wait(read, s => s.playing && s.visible && s.time > 0.25 && !s.muted, "Reopen preview");
+    await checkFullscreenControls({ feed, read, click, drag, wait });
     await chrome.send("Target.closeTarget", {targetId: feed.targetId});
     console.log(short ? "Short" : "Video", videoId, "volume, mute, seeking both ways, saving and stop passed.");
   }
