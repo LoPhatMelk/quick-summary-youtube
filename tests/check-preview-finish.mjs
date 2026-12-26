@@ -17,6 +17,7 @@ export async function checkPreviewFinish({ feed, click, waitFor, url }) {
       playing: [...document.querySelectorAll("ytd-video-preview video")].some(media => !media.paused)
     };
   })()`);
+  await feed.evaluate('window.playedThumbnail = document.querySelector("a[data-quick-summary-next]"); true');
   if (!(await read()).muted) await click(".quick-summary-mute");
   const start = await waitFor(read, s => s.muted && s.full && s.playing, "Start muted");
   const finish = async seconds => {
@@ -46,6 +47,8 @@ export async function checkPreviewFinish({ feed, click, waitFor, url }) {
   await click(".quick-summary-exit");
   const stopped = await waitFor(read, s => !s.full && !s.pinned && !s.playing, "Exit should stop and return to feed");
   assert.equal(stopped.path, url);
+  await waitFor(() => feed.evaluate('playedThumbnail?.isConnected && playedThumbnail.hasAttribute("data-quick-summary-watched")'),
+    Boolean, "The finished preview should keep the original thumbnail and mark it Watched");
   assert.ok(Math.abs(stopped.scroll - start.scroll) < 3, "Keep scroll position");
   console.log("Centered prompt, natural end, final-second seek, muted replay and exit passed.");
 }

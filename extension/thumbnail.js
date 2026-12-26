@@ -135,6 +135,63 @@
   }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
   refreshWatched().catch(console.warn);
 
+  // A full-screen window can be much wider and taller than the feed. That
+  // changes YouTube's column count and can clamp a deep scroll to a new end.
+  function rememberFeed(anchor) {
+    const url = location.href;
+    const x = scrollX, y = scrollY;
+    const width = innerWidth, height = innerHeight;
+    const grid = anchor.closest("ytd-rich-grid-renderer");
+    if (grid) {
+      grid.style.setProperty("--qs-feed-width", getComputedStyle(grid).width);
+      grid.setAttribute("data-quick-summary-hold", "");
+    }
+    const shelves = [];
+    for (let el = anchor.parentElement; el && el !== document.scrollingElement; el = el.parentElement) {
+      if (el.scrollLeft) shelves.push([el, el.scrollLeft]);
+    }
+
+    return function restoreFeed() {
+      const controller = new AbortController();
+      const { signal } = controller;
+      const release = () => {
+        grid?.removeAttribute("data-quick-summary-hold");
+        grid?.style.removeProperty("--qs-feed-width");
+      };
+      const stop = () => {
+        if (signal.aborted) return;
+        controller.abort();
+        release();
+      };
+      if (location.href !== url || preview) return stop();
+      // Chrome can restore the window and side panel after fullscreenchange.
+      // Retry only across that transition and never fight a new scroll or click.
+      const restore = () => {
+        if (signal.aborted) return;
+        if (location.href !== url || preview || document.fullscreenElement) return stop();
+        if (scrollX !== x || scrollY !== y) window.scrollTo({ left: x, top: y, behavior: "instant" });
+        for (const [el, left] of shelves) {
+          if (el.isConnected && el.scrollLeft !== left) el.scrollLeft = left;
+        }
+      };
+      const afterLayout = () => {
+        if (innerWidth === width && innerHeight === height) release();
+        restore();
+        requestAnimationFrame(() => {
+          restore();
+          if (innerWidth === width && innerHeight === height) stop();
+        });
+      };
+      for (const type of ["pointerdown", "wheel", "touchstart", "keydown", "yt-navigate-start"]) {
+        window.addEventListener(type, stop, { capture: true, passive: true, signal });
+      }
+      window.addEventListener("resize", afterLayout, { signal });
+      const timeout = setTimeout(stop, 1000);
+      signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
+      afterLayout();
+    };
+  }
+
   function closePreview() {
     const current = preview;
     if (!current) return;
@@ -145,10 +202,13 @@
     current.anchor.removeAttribute(nextAttribute);
     current.player?.removeAttribute(nextAttribute);
     (current.player?.querySelector("video") ?? current.media ?? current.startingMedia)?.pause();
-    if (document.fullscreenElement === current.player) {
-      document.exitFullscreen().catch(() => {});
-    }
+    const leaving = document.fullscreenElement === current.player
+      ? document.exitFullscreen().catch(() => {}) : null;
     document.dispatchEvent(new Event("quick-summary-release-thumbnail"));
+    if (current.restoreFeed) {
+      if (leaving) leaving.then(current.restoreFeed);
+      else current.restoreFeed();
+    }
   }
 
   function resetForNavigation() {
@@ -170,22 +230,32 @@
       if (player.dataset.quickSummaryNext !== label) player.dataset.quickSummaryNext = label;
     };
 
-    fullscreenButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      if (expanded()) {
-        closePreview();
-        return;
+    function exitPreview(event) {
+      if (event.type === "click") event.stopPropagation();
+      if (preview !== current || !event.isTrusted) return;
+      closePreview();
+      // Use the existing local badge. Never dismiss a YouTube card, modify
+      // the recap queue, or send a watch-history request to mark this exit.
+      if (!watched.has(current.id)) {
+        chrome.storage.local.set({ [watchedVideoPrefix + current.id]: true }).catch(console.warn);
       }
+    }
+    fullscreenButton.addEventListener("click", (event) => {
+      if (expanded()) return exitPreview(event);
+      event.stopPropagation();
+      if (current.restoreFeed) return;
+      current.restoreFeed = rememberFeed(current.anchor);
       player.requestFullscreen().catch(() => {
-        if (preview === current) player.dataset.quickSummaryNext = "Full screen unavailable · click to stop";
+        if (preview !== current) return;
+        current.restoreFeed();
+        current.restoreFeed = undefined;
+        player.dataset.quickSummaryNext = "Full screen unavailable · click to stop";
       });
     }, { signal });
     let looping;
-    player.addEventListener("fullscreenchange", () => {
-      if (!expanded()) {
-        closePreview();
-        return;
-      }
+    player.addEventListener("fullscreenchange", event => {
+      if (event.target !== player || !current.restoreFeed) return;
+      if (!expanded()) return exitPreview(event);
       fullscreenButton.textContent = "Exit full screen";
       updateLabel();
       // A looping video never sends ended. Restore the native setting on release.
@@ -255,7 +325,7 @@
       exit.className = "quick-summary-exit";
       exit.textContent = "Exit";
       finish.addEventListener("click", event => event.stopPropagation());
-      exit.addEventListener("click", closePreview);
+      exit.addEventListener("click", exitPreview);
       replay.addEventListener("click", () => {
         if (preview !== current) return;
         // Seeking into the final second can retire the native player before

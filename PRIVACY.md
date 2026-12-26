@@ -16,6 +16,8 @@ Starting with version 1.1.20, choosing **Save for later** stores the video ID, t
 
 Starting with version 1.1.21, the full-screen player reads the resolutions YouTube offers for the current preview. When you choose a resolution, Quick Summary temporarily reads YouTube's saved quality preference so it can restore it after the change. It does not save a copy of that preference.
 
+Starting with version 1.1.23, exiting a full-screen preview also stores the selected video ID for the local Watched badge, even if you exit before the end. Quick Summary does not send this mark to YouTube or store a viewing time or playback position. It briefly remembers the feed position on the page so it can return you to the same spot.
+
 When you request a recap, the extension opens a muted background YouTube tab to read available captions and closes the tab after the request. Your browser makes the YouTube requests needed to load or preview the selected video. Google's handling of activity on YouTube and Chrome is described in the [Google Privacy Policy](https://policies.google.com/privacy).
 
 ## Sharing and use

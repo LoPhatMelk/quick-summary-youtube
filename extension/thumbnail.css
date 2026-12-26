@@ -1,5 +1,11 @@
-a[data-quick-summary-next],
-a[data-quick-summary-watched] {
+/* Keep the feed's columns stable while Chrome expands the preview. */
+ytd-rich-grid-renderer[data-quick-summary-hold] {
+  min-width: var(--qs-feed-width) !important;
+  max-width: var(--qs-feed-width) !important;
+}
+
+/* Only supply a positioning context if the site hasn't already chosen one. */
+:where(a[data-quick-summary-next], a[data-quick-summary-watched]) {
   position: relative;
 }
 
