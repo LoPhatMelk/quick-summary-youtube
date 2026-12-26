@@ -1,4 +1,5 @@
 import { analyze, createModel, modelAvailability } from "./model.js";
+import { savedPrefix } from "./saved.js";
 import { formatTime, watchUrl } from "./video.js";
 
 const el = (id) => document.getElementById(id);
@@ -40,7 +41,7 @@ function renderBanner() {
     message.textContent = "Update desktop Chrome and check Chrome’s built-in AI requirements.";
   } else {
     title.textContent = "Pick a video";
-    message.textContent = "Right-click a YouTube thumbnail and choose Quick Summary.";
+    message.textContent = "Right-click a thumbnail, open the Quick Summary for YouTube menu and choose Quick Summary.";
   }
 }
 
@@ -195,17 +196,85 @@ async function setupModel() {
   drain();
 }
 
+function showView(view) {
+  const saved = view === "saved";
+  el("saved").hidden = !saved;
+  el("recaps").hidden = saved;
+  el("show-saved").setAttribute("aria-pressed", String(saved));
+  el("show-recaps").setAttribute("aria-pressed", String(!saved));
+}
+
+const savedDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+let savedRead = 0;
+async function refreshSaved() {
+  const read = ++savedRead;
+  try {
+    const keys = (await chrome.storage.local.getKeys()).filter((key) => key.startsWith(savedPrefix));
+    const videos = await chrome.storage.local.get(keys);
+    if (read !== savedRead) return;
+    const rows = document.createDocumentFragment();
+    for (const [key, video] of Object.entries(videos).sort((a, b) => b[1].savedAt - a[1].savedAt)) {
+      const id = key.slice(savedPrefix.length);
+      if (!/^[\w-]{11}$/.test(id)) continue;
+      const row = el("saved-card").content.firstElementChild.cloneNode(true);
+      const kind = video.short ? "Short" : "Video";
+      const title = video.title || "YouTube " + kind + " · " + id;
+      row.querySelector("a").href = video.short ? "https://www.youtube.com/shorts/" + id : watchUrl(id);
+      row.querySelector(".saved-kind").classList.toggle("short", video.short);
+      row.querySelector("strong").textContent = title;
+      row.querySelector(".saved-detail").textContent = kind + " · " + savedDate.format(video.savedAt);
+      const remove = row.querySelector(".dismiss");
+      remove.setAttribute("aria-label", "Remove from saved list, " + title);
+      remove.addEventListener("click", async () => {
+        remove.disabled = true;
+        try {
+          await chrome.storage.local.remove(key);
+        } catch {
+          remove.disabled = false;
+          el("saved-error").textContent = "Couldn’t remove the video. Try again.";
+          el("saved-error").hidden = false;
+        }
+      });
+      rows.append(row);
+    }
+    el("saved-error").hidden = true;
+    el("saved-empty").hidden = rows.childElementCount > 0;
+    el("saved-count").textContent = String(rows.childElementCount);
+    el("saved-list").replaceChildren(rows);
+  } catch {
+    el("saved-error").textContent = "Couldn’t load saved videos. Reopen the panel to try again.";
+    el("saved-error").hidden = false;
+  }
+}
+
 async function initialize() {
   el("status-action").addEventListener("click", setupModel);
   windowId = (await chrome.windows.getCurrent()).id;
   const key = "queue:" + windowId;
+  const viewKey = "view:" + windowId;
+  let observedView = false;
+  for (const view of ["recaps", "saved"]) {
+    el("show-" + view).addEventListener("click", () => {
+      showView(view);
+      chrome.storage.session.set({ [viewKey]: view }).catch(console.warn);
+    });
+  }
+  chrome.storage.local.onChanged.addListener((changes) => {
+    if (Object.keys(changes).some((key) => key.startsWith(savedPrefix))) refreshSaved();
+  });
+  refreshSaved();
   let observed = false;
   chrome.storage.session.onChanged.addListener((changes) => {
+    if (changes[viewKey]) {
+      observedView = true;
+      showView(changes[viewKey].newValue);
+    }
     if (!changes[key]) return;
     observed = true;
     syncQueue(changes[key].newValue);
   });
-  const stored = await chrome.storage.session.get(key);
+  const stored = await chrome.storage.session.get([key, viewKey]);
+  if (!observedView) showView(stored[viewKey]);
   if (!observed) syncQueue(stored[key]);
 
   try {

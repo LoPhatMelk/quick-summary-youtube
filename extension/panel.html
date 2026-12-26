@@ -14,16 +14,52 @@
       <h1>Quick Summary</h1>
     </header>
 
-    <section class="status" id="status" aria-labelledby="status-title">
-      <div role="status">
-        <h2 id="status-title">Pick a video</h2>
-        <p id="status-text">Right-click a YouTube thumbnail and choose Quick Summary.</p>
+    <nav class="views" aria-label="Quick Summary sections">
+      <button type="button" id="show-recaps" aria-controls="recaps" aria-pressed="true">Recaps</button>
+      <button type="button" id="show-saved" aria-controls="saved" aria-pressed="false">
+        <svg width="14" height="16" viewBox="0 0 14 16" fill="none" aria-hidden="true">
+          <path d="M2 1.5h10v13l-5-3-5 3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>
+        Saved <span id="saved-count">0</span>
+      </button>
+    </nav>
+
+    <div id="recaps">
+      <section class="status" id="status" aria-labelledby="status-title">
+        <div role="status">
+          <h2 id="status-title">Pick a video</h2>
+          <p id="status-text">Right-click a thumbnail, open the Quick Summary for YouTube menu and choose Quick Summary.</p>
+        </div>
+        <progress id="progress" max="1" aria-label="AI model download progress" hidden></progress>
+        <button type="button" id="status-action" hidden>Set up AI</button>
+      </section>
+
+      <section class="queue" id="queue" aria-label="Video summaries"></section>
+    </div>
+
+    <section id="saved" aria-label="Saved videos" hidden>
+      <div class="status" id="saved-empty">
+        <h2>Save a video for later</h2>
+        <p>Right-click a thumbnail or a playing preview and choose <strong>Save for later</strong> under Quick Summary for YouTube.</p>
       </div>
-      <progress id="progress" max="1" aria-label="AI model download progress" hidden></progress>
-      <button type="button" id="status-action" hidden>Set up AI</button>
+      <p class="dismiss-error" id="saved-error" role="status" hidden></p>
+      <ul id="saved-list"></ul>
+      <p class="source">Saved in this Chrome profile only.</p>
     </section>
 
-    <section class="queue" id="queue" aria-label="Video summaries"></section>
+    <template id="saved-card">
+      <li class="saved-row">
+        <a target="_blank" rel="noopener noreferrer">
+          <span class="saved-kind" aria-hidden="true"></span>
+          <span class="saved-info">
+            <strong dir="auto"></strong>
+            <span class="saved-detail"></span>
+          </span>
+        </a>
+        <button type="button" class="dismiss" title="Remove from saved list">×</button>
+      </li>
+    </template>
+
     <template id="card">
       <article class="card">
         <header class="card-header">

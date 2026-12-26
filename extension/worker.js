@@ -1,17 +1,18 @@
 import { videoId, watchedVideoPrefix, watchUrl } from "./video.js";
+import { saveForLater } from "./saved.js";
 import { readTranscript } from "./transcript.js";
 
 const youtube = "https://www.youtube.com/*";
 const menuId = "quick-summary";
+const saveId = "quick-summary-save";
+const savedId = "quick-summary-saved";
 const requests = new Map();
 const queueWrites = new Map();
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
-      id: menuId,
-      title: "Quick Summary",
+    const videoMenu = {
       contexts: ["link"],
       documentUrlPatterns: [youtube],
       targetUrlPatterns: [
@@ -20,7 +21,10 @@ chrome.runtime.onInstalled.addListener(() => {
         "https://www.youtube.com/live/*",
         "https://youtu.be/*"
       ]
-    });
+    };
+    chrome.contextMenus.create({ ...videoMenu, id: menuId, title: "Quick Summary" });
+    chrome.contextMenus.create({ ...videoMenu, id: saveId, title: "Save for later" });
+    chrome.contextMenus.create({ ...videoMenu, id: savedId, title: "Open saved list" });
   });
 });
 
@@ -43,13 +47,16 @@ function writeQueue(windowId, update) {
   return write;
 }
 
+function openPanel(tab, view) {
+  // Open synchronously during the user gesture. A panel that is already open
+  // also needs to hear which section the user requested.
+  const opened = chrome.sidePanel.open({ windowId: tab.windowId });
+  return Promise.all([opened, chrome.storage.session.set({ ["view:" + tab.windowId]: view })]);
+}
+
 function openSummary(tab, id) {
   if (!Number.isInteger(tab?.windowId) || tab.windowId < 0) return;
-
-  // Open while Chrome still has the menu or toolbar user gesture.
-  const opened = chrome.sidePanel.open({ windowId: tab.windowId }).catch((error) => {
-    console.warn(error);
-  });
+  const opened = openPanel(tab, "recaps");
   if (!id) return opened;
 
   const request = { id, windowId: tab.windowId, requestId: crypto.randomUUID() };
@@ -60,6 +67,8 @@ function openSummary(tab, id) {
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === saveId) return saveForLater(info, tab).catch(console.error);
+  if (info.menuItemId === savedId && tab) return openPanel(tab, "saved").catch(console.error);
   if (info.menuItemId === menuId) openSummary(tab, videoId(info.linkUrl))?.catch(console.error);
 });
 
@@ -72,11 +81,15 @@ chrome.windows.onRemoved.addListener((id) => {
     if (key.startsWith(id + ":")) request.controller.abort();
   }
   (queueWrites.get(id) ?? Promise.resolve()).finally(() => (
-    chrome.storage.session.remove(["queue:" + id, "request:" + id, "result:" + id])
+    chrome.storage.session.remove(["queue:" + id, "request:" + id, "result:" + id, "view:" + id])
   )).catch(console.error);
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "open-saved" && sender.tab && sender.url?.startsWith("https://www.youtube.com/")) {
+    openPanel(sender.tab, "saved").then(() => sendResponse(true), () => sendResponse(false));
+    return true;
+  }
   if (sender.url !== chrome.runtime.getURL("panel.html")) return;
   const { type, request, result } = message ?? {};
   if (!request || !videoId(watchUrl(request.id)) || !Number.isInteger(request.windowId)) return;

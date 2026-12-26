@@ -2,13 +2,18 @@
   let preview;
   // Register before YouTube's shortcut handlers can consume the mute key.
   window.addEventListener("keydown", (event) => {
-    if (preview?.short && event.key.toLowerCase() === "m" &&
+    if (event.target.closest?.(".quick-summary-playback") &&
+        ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", " ", "Enter"].includes(event.key)) {
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (preview && event.key.toLowerCase() === "m" &&
         !event.ctrlKey && !event.altKey && !event.metaKey) {
       preview.stopAutomaticSound?.();
     }
   }, true);
 
-  const { videoId, watchedVideoPrefix } = await import(chrome.runtime.getURL("video.js"));
+  const { videoId, watchedVideoPrefix, formatTime } = await import(chrome.runtime.getURL("video.js"));
   const thumbnails = [
     "a#thumbnail[href]",
     "a.yt-lockup-view-model__content-image[href]",
@@ -33,6 +38,60 @@
   function thumbnailCard(anchor) {
     return anchor.closest("ytd-rich-item-renderer") ?? anchor.closest(cards);
   }
+
+  // Keep the title of the exact right-click target even if YouTube recycles
+  // the card while Chrome's menu is open. Only a Save action stores the title.
+  let contextVideo;
+  let noticeTimer;
+  let savedNotice;
+  window.addEventListener("contextmenu", (event) => {
+    if (!event.isTrusted) return;
+    contextVideo = undefined;
+    const link = event.target.closest?.("a[href]");
+    const id = videoId(link?.href);
+    if (!id) return;
+    const anchor = preview?.id === id && preview.player?.contains(link) ? preview.anchor : link;
+    const card = thumbnailCard(anchor);
+    const heading = card?.querySelector("#video-title, h3 a, h3, h4");
+    const title = heading?.title || heading?.textContent?.trim() || anchor.title ||
+      anchor.querySelector("img")?.alt || anchor.getAttribute("aria-label") ||
+      (anchor.matches(thumbnails) ? "" : anchor.textContent);
+    contextVideo = { id, title: title?.replace(/\s+/g, " ").trim() ?? "" };
+  }, true);
+
+  function showSavedNotice(text) {
+    clearTimeout(noticeTimer);
+    savedNotice?.remove();
+    const notice = document.createElement("div");
+    savedNotice = notice;
+    notice.className = "quick-summary-saved-notice";
+    notice.setAttribute("role", "status");
+    const view = document.createElement("button");
+    view.type = "button";
+    view.textContent = "View list";
+    view.addEventListener("click", async (event) => {
+      if (!event.isTrusted) return;
+      event.stopPropagation();
+      if (await chrome.runtime.sendMessage({ type: "open-saved" }).catch(() => false)) {
+        notice.remove();
+      } else {
+        notice.textContent = "Right-click a video and choose Open saved list.";
+      }
+    });
+    notice.append(text, view);
+    (document.fullscreenElement ?? document.body).append(notice);
+    noticeTimer = setTimeout(() => notice.remove(), 4000);
+  }
+
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (sender.id !== chrome.runtime.id) return;
+    if (message.type === "saved-video-title") {
+      respond(contextVideo?.id === message.id ? contextVideo : null);
+    } else if (message.type === "saved-video-notice") {
+      showSavedNotice(message.notice);
+      respond(true);
+    }
+  });
 
   function markWatchedThumbnails() {
     watchFrame = 0;
@@ -193,15 +252,14 @@
       };
       // Shorts can reapply the native mute setting or replace the media as playback starts.
       player.addEventListener("timeupdate", enableSound, { capture: true, signal });
-      if (current.short) {
-        current.stopAutomaticSound = stopAutomaticSound;
-        player.addEventListener("click", (event) => {
-          if (event.isTrusted && event.target instanceof Element &&
-              event.target.closest(".ytmMuteButtonButton, .ytp-mute-button, .ytp-unmute")) {
-            stopAutomaticSound();
-          }
-        }, { capture: true, signal });
-      }
+      current.stopAutomaticSound = stopAutomaticSound;
+      player.addEventListener("click", (event) => {
+        if (event.isTrusted && event.target instanceof Element &&
+            event.target.closest(".ytmMuteButtonButton, .ytp-mute-button, .ytp-unmute")) {
+          stopAutomaticSound();
+        }
+      }, { capture: true, signal });
+      addPreviewControls(current, formatTime);
 
       // Chrome may pause a muted video when its tab becomes hidden.
       let retriedInBackground = false;

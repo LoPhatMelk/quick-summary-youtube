@@ -7,7 +7,7 @@ const chrome=await launch();
 try {
   await chrome.send('Extensions.loadUnpacked',{path:resolve(process.argv[2])});
   const p=await page(chrome,'https://www.youtube.com/results?search_query=me+at+the+zoo+jawed');
-  await p.command('Emulation.setDeviceMetricsOverride',{width:1320,height:980,deviceScaleFactor:1,mobile:false});
+  await p.command('Emulation.setDeviceMetricsOverride',{width:1320,height:1480,deviceScaleFactor:1,mobile:false});
   await chrome.send('Target.activateTarget',{targetId:p.targetId});
   let point;
   for(let attempt=0;attempt<66&&!point;attempt++){
@@ -42,11 +42,11 @@ try {
   assert.ok(await p.evaluate("!!document.querySelector('ytd-video-preview[data-quick-summary-next]')"));
   const layout=await p.evaluate(`(() => {
     const host=document.querySelector('ytd-video-preview[data-quick-summary-next]');
-    const items=[...host.querySelectorAll('*')].filter(el=>/progress|timeline|scrub|tooltip|storyboard/i.test(el.getAttribute('class')||''));
+    const items=[...host.querySelectorAll('*')].filter(el=>/progress|timeline|scrub|tooltip|storyboard|quick-summary-seek/i.test(el.getAttribute('class')||''));
     return items.filter(el=>el.checkVisibility()).map(el=>({cls:el.getAttribute('class'),role:el.getAttribute('role'),r:JSON.parse(JSON.stringify(el.getBoundingClientRect()))})).filter(({r})=>r.width&&r.height).map(({cls,role,r})=>({cls,role,x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)}));
   })()`);
   console.log('Visible timeline elements',layout);
-  const bar=layout.find(item=>item.cls==='ytp-progress-bar') ?? layout.find(item=>item.role==='slider') ?? layout.find(item=>/progress/i.test(item.cls)&&item.w>100);
+  const bar=layout.find(item=>item.cls==='quick-summary-seek') ?? layout.find(item=>item.cls==='ytp-progress-bar') ?? layout.find(item=>item.role==='slider') ?? layout.find(item=>/progress/i.test(item.cls)&&item.w>100);
   assert.ok(bar);
   const seek={x:bar.x+bar.w*.7,y:bar.y+Math.round(bar.h/2)};
   const read=()=>p.evaluate(`(() => {
@@ -69,10 +69,14 @@ try {
   assert.ok(left.visible && !left.paused && left.time>hovered.time+.3,'Preview must stay playing');
   if(!process.argv.includes('--observe')) {
     const hasHoverOverlay=({details})=>details.some(([cls])=>/tooltip|storyboard/i.test(cls));
-    assert.ok(hasHoverOverlay(hovered),'Show the native timestamp when hovering');
-    assert.ok(!hasHoverOverlay(left),'Clear the native timestamp when leaving');
+    assert.ok(hasHoverOverlay(hovered),'Show the timestamp when hovering');
+    assert.ok(!hasHoverOverlay(left),'Clear the timestamp when leaving');
     if(!process.argv.includes('--check-stop-size')) {
       assert.equal(left.muted,false,'Sound should be enabled inside the globally muted test browser');
+    }
+    if(bar.cls==='quick-summary-seek') {
+      assert.ok(hovered.details.some(([cls,text])=>cls==='quick-summary-time-tooltip' && text.includes(':')),
+        'The extension must display the time under the pointer');
     }
     const otherId='jNQXAC9IVRw';
     const other=await p.evaluate(`(() => {

@@ -1,6 +1,6 @@
 # Quick Summary for YouTube
 
-Quick Summary plays YouTube videos and Shorts inside their thumbnails. Right-click a thumbnail to get a caption-based recap and a title match verdict in the Chrome side panel.
+Quick Summary plays YouTube videos and Shorts inside their thumbnails. Drag the timeline to skip around or adjust the volume beside the speaker. Right-click a thumbnail or playing preview to save it for later or request a caption-based recap and title match verdict in the Chrome side panel.
 
 ## Install from source
 

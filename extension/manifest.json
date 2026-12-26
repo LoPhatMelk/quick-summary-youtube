@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Quick Summary for YouTube",
-  "version": "1.1.19",
+  "version": "1.1.20",
   "description": "Queue YouTube recaps, check titles, and preview videos from their thumbnails.",
   "minimum_chrome_version": "138",
   "permissions": ["contextMenus", "scripting", "sidePanel", "storage"],
@@ -14,7 +14,7 @@
     "world": "MAIN"
   }, {
     "matches": ["https://www.youtube.com/*"],
-    "js": ["thumbnail.js"],
+    "js": ["preview-controls.js", "thumbnail.js"],
     "css": ["thumbnail.css"],
     "run_at": "document_start"
   }],

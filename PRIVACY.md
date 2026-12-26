@@ -1,6 +1,6 @@
 # Privacy Policy for Quick Summary for YouTube
 
-Effective December 10, 2026.
+Updated December 26, 2026.
 
 ## Information the extension uses
 
@@ -11,6 +11,8 @@ Quick Summary reads the YouTube link or video identifier you select. For a reque
 Chrome's built-in AI processes the title and captions on your device. Chrome may download the on-device model during setup. The extension keeps its pending recap requests and results in Chrome's session storage. You can remove a result with the × on its card. Recaps are cleared when the browser session ends.
 
 Starting with version 1.1.15, Quick Summary stores completed recap video IDs in this Chrome profile in extension local storage. Versions 1.1.15 and 1.1.16 use the IDs to hide those thumbnails on YouTube Home. Starting with version 1.1.17, the IDs are used to display a Watched badge on matching YouTube thumbnails, including after a refresh or browser restart. This list is stored on the device and is removed when you uninstall the extension.
+
+Starting with version 1.1.20, choosing **Save for later** stores the video ID, title, whether it is a Short, and the time you saved it in extension local storage in this Chrome profile. Quick Summary uses those details to display your saved list and open videos you select. The list stays on this device across restarts. Remove individual entries with **×** in the **Saved** tab. Uninstalling the extension removes the list. Saving a video does not add it to a YouTube playlist or request a recap.
 
 When you request a recap, the extension opens a muted background YouTube tab to read available captions and closes the tab after the request. Your browser makes the YouTube requests needed to load or preview the selected video. Google's handling of activity on YouTube and Chrome is described in the [Google Privacy Policy](https://policies.google.com/privacy).
 

@@ -36,6 +36,7 @@ try {
   const dismiss=async index=>{
     const point=await panel.evaluate(`(() => {
       const button=document.querySelectorAll('#queue button[data-field="dismiss"]')[${index}];
+      button.scrollIntoView({block:"nearest"});
       const rect=button.getBoundingClientRect();
       return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
     })()`);

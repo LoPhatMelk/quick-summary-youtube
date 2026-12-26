@@ -14,11 +14,37 @@ async function waitFor(read, matches, message) {
   assert.fail(message + " " + JSON.stringify(state));
 }
 
+// Search shelves rotate between sessions. Pick a real Short with no caption
+// tracks, independently of the extension's own full-screen CC button.
+async function uncaptionedShort(chrome, feed) {
+  if (process.env.QUICK_SUMMARY_NO_CC_SHORT) return "/shorts/" + process.env.QUICK_SUMMARY_NO_CC_SHORT;
+  const ids = await waitFor(() => feed.evaluate(`[...new Set([...document.querySelectorAll(
+    'ytm-shorts-lockup-view-model a.shortsLockupViewModelHostEndpoint[href^="/shorts/"]')]
+    .filter(a => a.parentElement.data?.inlinePlayerData && a.getBoundingClientRect().height > 140)
+    .map(a => a.pathname.split("/")[2]))]`), ids => ids.length >= 2, "Need a shelf of Shorts");
+  for (const id of ids.slice(0, 8)) {
+    const watch = await page(chrome, "https://www.youtube.com/watch?v=" + id);
+    try {
+      const meta = await waitFor(() => watch.evaluate(`(() => {
+        const data = window.ytInitialPlayerResponse;
+        return data && { state: data.playabilityStatus?.status, id: data.videoDetails?.videoId,
+          seconds: Number(data.videoDetails?.lengthSeconds),
+          tracks: data.captions?.playerCaptionsTracklistRenderer?.captionTracks?.length ?? 0 };
+      })()`), data => data?.state, "Expected YouTube player metadata");
+      if (meta.state === "OK" && meta.id === id && meta.seconds > 5 && !meta.tracks) return "/shorts/" + id;
+    } finally {
+      await chrome.send("Target.closeTarget", { targetId: watch.targetId });
+    }
+  }
+  assert.fail("No playable Short without caption tracks in this shelf.");
+}
+
 async function checkPreview(chrome, query, path, captioned) {
   const feed = await page(chrome, "https://www.youtube.com/results?search_query=" + query);
   await feed.command("Emulation.setDeviceMetricsOverride", {
     width: 1340, height: 980, deviceScaleFactor: 1, mobile: false
   });
+  if (!path) path = await uncaptionedShort(chrome, feed);
   await chrome.send("Target.activateTarget", { targetId: feed.targetId });
   const click = async (selector, scroll = false) => {
     const point = await waitFor(() => feed.evaluate(`(() => {
@@ -80,7 +106,7 @@ try {
   await chrome.send("Extensions.loadUnpacked", { path: resolve(process.argv[2] ?? "extension") });
   await checkPreview(chrome, "me+at+the+zoo+jawed", "/watch?v=jNQXAC9IVRw", true);
   await checkPreview(chrome, "shorts+how+to+learn+english+pronunciation", "/shorts/HaD1oFfGWL8", true);
-  await checkPreview(chrome, "shorts+wildlife", "/shorts/BK02LMdN2bY", false);
+  await checkPreview(chrome, "shorts+wildlife", null, false);
 } finally {
   await chrome.close();
 }
