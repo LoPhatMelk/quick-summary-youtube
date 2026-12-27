@@ -1,6 +1,6 @@
 # Privacy Policy for Quick Summary for YouTube
 
-Updated December 26, 2026.
+Updated December 27, 2026.
 
 ## Information the extension uses
 
@@ -17,6 +17,8 @@ Starting with version 1.1.20, choosing **Save for later** stores the video ID, t
 Starting with version 1.1.21, the full-screen player reads the resolutions YouTube offers for the current preview. When you choose a resolution, Quick Summary temporarily reads YouTube's saved quality preference so it can restore it after the change. It does not save a copy of that preference.
 
 Starting with version 1.1.23, exiting a full-screen preview also stores the selected video ID for the local Watched badge, even if you exit before the end. Quick Summary does not send this mark to YouTube or store a viewing time or playback position. It briefly remembers the feed position on the page so it can return you to the same spot.
+
+Starting with version 1.1.24, each preview starts with captions off. Quick Summary temporarily reads YouTube’s caption preference so it can restore that setting if the preview player changes it. It keeps the previous value in memory for the preview and does not save a separate copy.
 
 When you request a recap, the extension opens a muted background YouTube tab to read available captions and closes the tab after the request. Your browser makes the YouTube requests needed to load or preview the selected video. Google's handling of activity on YouTube and Chrome is described in the [Google Privacy Policy](https://policies.google.com/privacy).
 
