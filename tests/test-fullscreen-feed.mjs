@@ -64,6 +64,17 @@ try {
       await pause(950);
       await viewport(1100, 720);
       await pause(900);
+      // A second shelf can still have a 74 px placeholder immediately above
+      // it. YouTube expands it on the next resize even in a browser without
+      // the extension. Expose that region before recording any card positions.
+      const lowerShelf = await feed.evaluate(`(() => {
+        const shelves = document.querySelectorAll("grid-shelf-view-model");
+        if (!shelves[1]) return false;
+        const y = scrollY + shelves[1].getBoundingClientRect().top;
+        window.scrollTo({ top: y - innerHeight * 0.65, behavior: "instant" });
+        return true;
+      })()`);
+      if (lowerShelf) await pause(1200);
     }
     await feed.evaluate(`window.cards = () => Array.from(document.querySelectorAll('${selector}'));
       window.targetCard = cards()[${index}];
