@@ -75,21 +75,25 @@ async function checkPreview(chrome, query, path, captioned) {
       ad: player?.classList.contains("ad-showing"), enabled: player?.isSubtitlesOn?.(),
       count: [...(host?.querySelectorAll(".quick-summary-cc,.quick-summary-captions,.ytmClosedCaptioningButtonButton,.ytp-subtitles-button") ?? [])]
         .filter(b => b.checkVisibility({checkVisibilityCSS:true}) && b.getBoundingClientRect().width > 0).length,
-      button: cc?.textContent, pressed: cc?.getAttribute("aria-pressed"), disabled: cc?.disabled,
+      button: cc?.hidden ? undefined : cc?.textContent, pressed: cc?.getAttribute("aria-pressed"), disabled: cc?.disabled,
       preference: settings && JSON.parse(settings).data
     };
   }).toString() + ")()");
 
   const thumb = path.startsWith("/shorts/") ? "a.shortsLockupViewModelHostEndpoint" : "a#thumbnail";
+  const preference = (await read()).preference;
   await click(thumb + '[href^="' + path + '"]', true);
   const inline = await waitFor(read, s => !s.paused && s.time > 0.8 && !s.ad, "Preview should play " + path);
   assert.equal(inline.button, undefined, "Keep CC out of the thumbnail controls.");
+  assert.equal(inline.enabled, false, "Start the thumbnail with captions off.");
+  assert.equal(inline.preference, preference, "Leave watch-page captions alone.");
   await click(".quick-summary-fullscreen");
   const matches = (s, on) => s.full && !s.disabled && s.enabled === on &&
     s.pressed === String(on) && s.button === "CC" && s.count === 1;
-  let current = await waitFor(read, s => captioned ? matches(s, true) : s.full && s.disabled && s.count === 1,
+  let current = await waitFor(read, s => captioned ? matches(s, false) : s.full && s.disabled && s.count === 1,
     "The CC button should reflect YouTube caption availability.");
-  for (const on of captioned ? [false, true] : [false]) {
+  assert.equal(current.preference, preference);
+  for (const on of captioned ? [true, false, true] : [false]) {
     const before = current;
     await click(".quick-summary-cc");
     current = await waitFor(read, s => !s.paused && s.time > before.time + 0.45 &&
@@ -107,7 +111,15 @@ async function checkPreview(chrome, query, path, captioned) {
   }
   await waitFor(read, s => !s.full && !s.button && !s.pinned && !s.playing,
     "Exit full screen should stop playback and remove the preview.");
-  console.log(path, captioned ? "CC off and on" : "CC unavailable", "passed with uninterrupted playback.");
+  if (captioned) {
+    await click(thumb + '[href^="' + path + '"]', true);
+    await waitFor(read, s => s.pinned && !s.paused && s.time > 0.8 && !s.enabled,
+      "A new preview must reset CC even after the last one ended with CC on");
+    await click(".quick-summary-fullscreen");
+    await waitFor(read, s => matches(s, false) && s.preference === preference, "CC starts off again");
+    await click(".quick-summary-fullscreen");
+  }
+  console.log(path, captioned ? "CC default off, on, off, on and reset" : "CC unavailable", "passed with uninterrupted playback.");
   await chrome.send("Target.closeTarget", { targetId: feed.targetId });
 }
 

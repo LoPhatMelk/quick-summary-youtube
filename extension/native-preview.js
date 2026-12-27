@@ -4,7 +4,24 @@
   let pinnedRenderer;
   let requestedOpen;
   let restoringShortSound;
-  let captionChoice;
+  let captionChoice = false;
+  const captionKey = "yt-player-caption-persistence";
+  let initialCaptionSetting;
+
+  // YouTube can turn captions on site-wide when starting or replaying a
+  // Short. Preserve the pre-preview value unless another tab changes it.
+  window.addEventListener("storage", event => {
+    if (event.key === captionKey || event.key === null) initialCaptionSetting = undefined;
+  });
+  function restoreCaptionSetting() {
+    const previous = initialCaptionSetting;
+    if (previous === undefined) return;
+    try {
+      if (localStorage.getItem(captionKey) === previous) return;
+      if (previous === null) localStorage.removeItem(captionKey);
+      else localStorage.setItem(captionKey, previous);
+    } catch { /* Site storage is disabled. */ }
+  }
 
   // Open the shared inline player only in response to an extension-handled click.
   // Ignore native hover requests and keep hover termination away from a pinned player.
@@ -21,12 +38,20 @@
     if (pinnedRenderer && event.target === window) event.stopImmediatePropagation();
   }, true);
 
-  document.addEventListener("quick-summary-release-thumbnail", () => {
+  document.addEventListener("quick-summary-release-thumbnail", (event) => {
     const renderer = pinnedRenderer;
     pinnedRenderer = undefined;
-    captionChoice = undefined;
+    captionChoice = false;
+    restoreCaptionSetting();
+    initialCaptionSetting = undefined;
     restoringShortSound = undefined;
     if (!renderer?.isConnected) return;
+    // After the end prompt, YouTube can otherwise reopen this thumbnail
+    // at its final frame. Leave partial playback positions alone.
+    if (event.detail === true && event.target.matches?.("ytd-video-preview")) {
+      try { event.target.querySelector("#inline-preview-player")?.stopVideo?.(); }
+      catch { /* Always release the thumbnail even if the player has gone away. */ }
+    }
     renderer.dispatchEvent(new CustomEvent("yt-action", {
       bubbles: true,
       composed: true,
@@ -69,10 +94,9 @@
 
   document.addEventListener("quick-summary-preview-captions", (event) => {
     const button = event.target;
-    const preview = document.fullscreenElement;
-    if (!pinnedRenderer || !preview?.matches("ytd-video-preview[data-quick-summary-next]") ||
-        !(button instanceof HTMLButtonElement) || !button.matches(".quick-summary-cc") ||
-        !preview.contains(button)) return;
+    if (!pinnedRenderer || !(button instanceof HTMLButtonElement) || !button.matches(".quick-summary-cc")) return;
+    const preview = button.closest("ytd-video-preview[data-quick-summary-next]");
+    if (!preview) return;
 
     const player = preview.querySelector("#inline-preview-player");
     // Some Shorts have an empty track list. Keep CC available once this preview
@@ -83,10 +107,15 @@
       (button.hasAttribute("aria-pressed") || player.isSubtitlesOn() ||
         player.getOption?.("captions", "tracklist")?.length > 0 ||
         !!preview.querySelector(".ytmClosedCaptioningButtonButton[aria-pressed]:not(:disabled)"));
-    // Seeking or switching quality can reload captions. Reapply only a choice
-    // made for this preview, without changing the watch-page preference.
-    if (available && event.detail === true) captionChoice = !player.isSubtitlesOn();
-    if (available && captionChoice !== undefined && player.isSubtitlesOn() !== captionChoice) {
+    // Start each preview with CC off. Keep a manual choice through seeks,
+    // replays and quality changes without changing the watch-page preference.
+    if (available && button.getAttribute("aria-pressed") !== String(player.isSubtitlesOn())) {
+      restoreCaptionSetting();
+    }
+    if (available && event.detail === true && document.fullscreenElement === preview) {
+      captionChoice = !player.isSubtitlesOn();
+    }
+    if (available && player.isSubtitlesOn() !== captionChoice) {
       if (captionChoice) player.loadModule("captions");
       else player.unloadModule("captions");
     }
@@ -225,6 +254,10 @@
     const navigationVideoId = (shortId ? navigationEndpoint?.reelWatchEndpoint : navigationEndpoint?.watchEndpoint)?.videoId;
     if (inlinePlaybackEndpoint?.watchEndpoint?.videoId !== id || navigationVideoId !== id) return;
 
+    if (!pinnedRenderer) {
+      try { initialCaptionSetting = localStorage.getItem(captionKey); }
+      catch { initialCaptionSetting = undefined; }
+    }
     pinnedRenderer = mediaRenderer;
 
     const thumbnail = shortRenderer
@@ -261,6 +294,7 @@
         event.preventDefault();
       } else {
         pinnedRenderer = undefined;
+        initialCaptionSetting = undefined;
       }
     } finally {
       requestedOpen = undefined;

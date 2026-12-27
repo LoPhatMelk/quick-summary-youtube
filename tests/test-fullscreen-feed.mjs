@@ -57,6 +57,14 @@ try {
       'ytd-rich-grid-renderer a.ytLockupViewModelContentImage[href^="/watch"]';
     const index = shorts ? 1 : 25;
     await wait(() => feed.evaluate(`document.querySelectorAll('${selector}').length > ${index}`), "Load thumbnails");
+    // Expose lazy ad slots before measuring. Expanding an ordinary search
+    // page can resize those slots even without a preview or extension.
+    if (shorts) {
+      await viewport(3413, 1620);
+      await pause(950);
+      await viewport(1100, 720);
+      await pause(900);
+    }
     await feed.evaluate(`window.cards = () => Array.from(document.querySelectorAll('${selector}'));
       window.targetCard = cards()[${index}];
       targetCard.scrollIntoView({block:"center", inline:"center", behavior:"instant"});`);

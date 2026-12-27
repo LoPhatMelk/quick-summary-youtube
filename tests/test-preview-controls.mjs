@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
-import { checkFullscreenControls } from "./check-fullscreen-controls.mjs";
+import { checkFullscreenControls, press } from "./check-fullscreen-controls.mjs";
 import { launch, page } from "./chrome-test.mjs";
 
 const path = resolve(process.argv[2] ?? "extension");
@@ -124,7 +124,20 @@ try {
     await wait(read, s => !s.playing && !s.visible && s.url === originalUrl, "Click to stop without leaving feed");
     await click(anchor, "left", true);
     await wait(read, s => s.playing && s.visible && s.time > 0.25 && !s.muted, "Reopen preview");
+    // A YouTube page can keep a watch player behind the inline player.
+    // No part of Enter may reach a second page shortcut or reactivate the link.
+    await feed.evaluate(`window.backgroundKeys = [];
+      for (const type of ["keydown", "keypress", "keyup"]) {
+        window.addEventListener(type, event => {
+          if (event.key === "Enter") window.backgroundKeys.push(event.type);
+        }, true);
+      }`);
+    await press(feed, "Enter");
+    await wait(read, s => !s.playing && s.visible && s.url === originalUrl, "Enter should pause in place");
+    await press(feed, "Enter");
+    await wait(read, s => s.playing && s.visible && s.url === originalUrl, "Enter should resume in place");
     await checkFullscreenControls({ feed, read, click, drag, wait });
+    assert.deepEqual(await feed.evaluate("window.backgroundKeys"), [], "Keep Enter away from the page player");
     await chrome.send("Target.closeTarget", {targetId: feed.targetId});
     console.log(short ? "Short" : "Video", videoId, "volume, mute, seeking both ways, saving and stop passed.");
   }

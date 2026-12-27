@@ -1,21 +1,51 @@
 (async () => {
   let preview;
-  // Register before YouTube's shortcut handlers can consume the mute key.
-  window.addEventListener("keydown", (event) => {
-    if (event.target.closest?.(".quick-summary-playback, .quick-summary-finish, .quick-summary-preview-actions") &&
+  // Capture the whole keystroke before YouTube or the focused thumbnail
+  // can also activate the watch player underneath the preview.
+  function handlePreviewKey(event) {
+    const current = preview;
+    if (!current || current.unavailable || !event.isTrusted || event.defaultPrevented || event.isComposing) return;
+    const { key, target } = event;
+    const controls = target.closest?.(".quick-summary-playback, .quick-summary-finish, .quick-summary-preview-actions");
+    const expanded = current.player && document.fullscreenElement === current.player;
+    const plain = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
+    const editable = target.isContentEditable || target.closest?.("input:not([type=range]), textarea, select");
+    const enter = key === "Enter";
+    const arrow = expanded && (key === "ArrowLeft" || key === "ArrowRight");
+    if (plain && (enter || arrow) && !editable) {
+      // Preserve native keyboard activation of focused buttons and links.
+      // The original thumbnail and the underlying player can still have
+      // focus after a mouse click, even though the preview is now active.
+      const interactive = target.closest?.("a, button, [role=button], [role=link], [role=menuitem], [role=slider], input");
+      const outside = !expanded && !current.anchor.contains(target) && !current.player?.contains(target) &&
+        !target.closest?.("#movie_player, ytd-miniplayer");
+      const native = enter ? (controls && target.closest?.("button, a")) || (outside && interactive)
+        : target.matches?.(".quick-summary-volume");
+      if (!native && !current.player?.querySelector(".ad-showing, .ad-interrupting")) {
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        if (event.type !== "keydown" || current.finish) return;
+        if (arrow) current.skipBy(key === "ArrowLeft" ? -10 : 10);
+        else if (!event.repeat) current.togglePlayback?.();
+        return;
+      }
+    }
+    if (controls &&
         ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", " ", "Enter"].includes(event.key)) {
       event.stopImmediatePropagation();
       return;
     }
-    if (preview?.toggleMute && event.isTrusted && !event.defaultPrevented &&
-        event.key.toLowerCase() === "m" && !event.ctrlKey && !event.altKey && !event.metaKey &&
-        !event.target.isContentEditable && !event.target.closest?.("input:not([type=range]), textarea, select") &&
-        !preview.player.querySelector(".ad-showing, .ad-interrupting")) {
+    if (event.type === "keydown" && current.toggleMute && key.toLowerCase() === "m" &&
+        !event.ctrlKey && !event.altKey && !event.metaKey && !editable &&
+        !current.player.querySelector(".ad-showing, .ad-interrupting")) {
       event.stopImmediatePropagation();
       event.preventDefault();
-      if (!event.repeat) preview.toggleMute();
+      if (!event.repeat) current.toggleMute();
     }
-  }, true);
+  }
+  for (const type of ["keydown", "keypress", "keyup"]) {
+    window.addEventListener(type, handlePreviewKey, true);
+  }
 
   const { videoId, watchedVideoPrefix, formatTime } = await import(chrome.runtime.getURL("video.js"));
   const thumbnails = [
@@ -204,7 +234,10 @@
     (current.player?.querySelector("video") ?? current.media ?? current.startingMedia)?.pause();
     const leaving = document.fullscreenElement === current.player
       ? document.exitFullscreen().catch(() => {}) : null;
-    document.dispatchEvent(new Event("quick-summary-release-thumbnail"));
+    const source = current.player?.isConnected ? current.player : document;
+    source.dispatchEvent(new CustomEvent("quick-summary-release-thumbnail", {
+      bubbles: true, detail: !!current.finish
+    }));
     if (current.restoreFeed) {
       if (leaving) leaving.then(current.restoreFeed);
       else current.restoreFeed();
@@ -225,7 +258,7 @@
     const isAd = () => player.querySelector(".ad-showing, .ad-interrupting");
     const updateLabel = () => {
       if (preview !== current) return;
-      const label = !expanded() ? "Preview playing · click to stop" :
+      const label = !expanded() ? (current.paused ? "Paused · Enter to resume" : "Preview playing · click to stop") :
         current.paused ? "Paused · click to resume" : "Preview playing · click to pause";
       if (player.dataset.quickSummaryNext !== label) player.dataset.quickSummaryNext = label;
     };
@@ -305,9 +338,10 @@
       }
     };
 
-    function showFinish() {
+    current.showFinish = () => {
       if (current.finish) return;
       current.stopAutomaticSound();
+      video()?.pause();
       const finish = document.createElement("div");
       current.finish = finish;
       finish.className = "quick-summary-finish";
@@ -341,7 +375,7 @@
       finish.append(card);
       player.append(finish);
       replay.focus({ preventScroll: true });
-    }
+    };
 
     // YouTube retires the entire preview on the final pause, even before
     // ended. Keep that last frame only for the full-screen decision.
@@ -356,7 +390,7 @@
       if (!media.ended && !(media.paused && media.duration - media.currentTime <= 1 &&
           media.closest("#inline-preview-player.ended-mode"))) return;
       event.stopImmediatePropagation();
-      showFinish();
+      current.showFinish();
     };
     for (const name of ["timeupdate", "pause", "ended"]) {
       player.addEventListener(name, onFinish, { capture: true, signal });

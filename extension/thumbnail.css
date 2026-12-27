@@ -120,6 +120,12 @@ ytd-video-preview:fullscreen video {
   cursor: pointer;
 }
 
+/* YouTube can briefly reload a caption track during startup or a seek. */
+ytd-video-preview:has(.quick-summary-cc:not([aria-pressed="true"])):not(:has(.ad-showing, .ad-interrupting))
+  .ytp-caption-window-container {
+  visibility: hidden !important;
+}
+
 /* Use the same controls at both sizes. Leave YouTube's ad controls alone. */
 ytd-video-preview:has(.ad-showing, .ad-interrupting) .quick-summary-playback,
 ytd-video-preview:has(.quick-summary-playback):not(:has(.ad-showing, .ad-interrupting))
@@ -267,7 +273,7 @@ ytd-video-preview:not(:fullscreen)[data-quick-summary-next^="Preview playing"]:h
    controls receive pointer events above the picture. */
 ytd-video-preview:fullscreen {
   --qs-edge: clamp(16px, 2vw, 40px);
-  --qs-controls-height: clamp(96px, 12vh, 140px);
+  --qs-controls-height: clamp(110px, 12vh, 140px);
   --qs-tools-width: min(calc(100% - 2 * var(--qs-edge)), clamp(422px, 12vw + 296px, 496px));
   --qs-font: Roboto, "Segoe UI", Arial, sans-serif;
 }
@@ -296,8 +302,8 @@ ytd-video-preview:fullscreen .quick-summary-preview-actions > :is(button, a):hov
 ytd-video-preview:fullscreen .quick-summary-playback {
   inset: 0;
   grid-template-columns: 1fr;
-  grid-template-rows: 1fr 36px 26px;
-  padding: 0 var(--qs-edge) calc(var(--qs-controls-height) - 80px);
+  grid-template-rows: 1fr 36px 52px;
+  padding: 0 var(--qs-edge) calc(var(--qs-controls-height) - 106px);
   pointer-events: none;
   background: linear-gradient(to top, #000d, #0009 50px, transparent calc(var(--qs-controls-height) + 26px));
   font-size: 18px;
@@ -307,8 +313,48 @@ ytd-video-preview:fullscreen .quick-summary-rail {
   pointer-events: auto;
 }
 ytd-video-preview:fullscreen .quick-summary-time {
-  grid-row: 3;
+  grid-area: 3 / 1;
   justify-self: start;
+  max-width: calc(50% - 68px);
+}
+.quick-summary-skips {
+  grid-area: 3 / 1;
+  justify-self: center;
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+.quick-summary-skips button {
+  width: 52px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid #ffffff50;
+  border-radius: 12px;
+  background: #101214ee;
+  color: white;
+  cursor: pointer;
+}
+.quick-summary-skips button:enabled:hover { background: #303234; }
+.quick-summary-skips button:enabled:active { color: #d6f77d; }
+.quick-summary-skips button:disabled { opacity: .48; cursor: default; }
+.quick-summary-skips svg {
+  display: block;
+  margin: auto;
+  width: 36px;
+  height: 36px;
+  fill: currentColor;
+  font: 700 14px/1 var(--qs-font);
+}
+.quick-summary-skips path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (max-width: 540px) {
+  ytd-video-preview:fullscreen .quick-summary-time { max-width: calc(100% - 122px); }
+  .quick-summary-skips { justify-self: end; }
 }
 ytd-video-preview:fullscreen .quick-summary-playback input[type="range"] {
   --qs-track: 7px;
