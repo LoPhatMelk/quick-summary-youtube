@@ -185,6 +185,10 @@ def check_release(version, report):
             "Watched video retention", "test-watched-summary.mjs",
             [extension], "health-watched-" + version, 120
         )
+    if tuple(map(int, version.split("."))) >= (1, 2, 0):
+        checks["Fact Check panel"] = check_test(
+            "Fact Check panel", "test-fact-check.mjs", [extension], "health-fact-check-" + version, 90
+        )
 
 
 def timestamp():

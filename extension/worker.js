@@ -4,6 +4,7 @@ import { readTranscript } from "./transcript.js";
 
 const youtube = "https://www.youtube.com/*";
 const menuId = "quick-summary";
+const factId = "quick-summary-facts";
 const saveId = "quick-summary-save";
 const savedId = "quick-summary-saved";
 const requests = new Map();
@@ -23,6 +24,7 @@ chrome.runtime.onInstalled.addListener(() => {
       ]
     };
     chrome.contextMenus.create({ ...videoMenu, id: menuId, title: "Quick Summary" });
+    chrome.contextMenus.create({ ...videoMenu, id: factId, title: "Fact Check" });
     chrome.contextMenus.create({ ...videoMenu, id: saveId, title: "Save for later" });
     chrome.contextMenus.create({ ...videoMenu, id: savedId, title: "Open saved list" });
   });
@@ -54,21 +56,25 @@ function openPanel(tab, view) {
   return Promise.all([opened, chrome.storage.session.set({ ["view:" + tab.windowId]: view })]);
 }
 
-function openSummary(tab, id) {
+function openSummary(tab, id, facts = false) {
   if (!Number.isInteger(tab?.windowId) || tab.windowId < 0) return;
-  const opened = openPanel(tab, "recaps");
+  const opened = openPanel(tab, facts ? "facts" : "recaps");
   if (!id) return opened;
 
-  const request = { id, windowId: tab.windowId, requestId: crypto.randomUUID() };
-  const queued = writeQueue(tab.windowId, (queue) => (
-    queue.some((entry) => entry.id === id) ? queue : [...queue, request]
+  return Promise.all([opened, enqueue(tab.windowId, id, facts)]);
+}
+
+function enqueue(windowId, id, facts) {
+  const request = { id, windowId, requestId: crypto.randomUUID(), facts };
+  return writeQueue(windowId, (queue) => (
+    queue.some((entry) => entry.id === id && Boolean(entry.facts) === facts) ? queue : [...queue, request]
   ));
-  return Promise.all([opened, queued]);
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === saveId) return saveForLater(info, tab).catch(console.error);
   if (info.menuItemId === savedId && tab) return openPanel(tab, "saved").catch(console.error);
+  if (info.menuItemId === factId) return openSummary(tab, videoId(info.linkUrl), true)?.catch(console.error);
   if (info.menuItemId === menuId) openSummary(tab, videoId(info.linkUrl))?.catch(console.error);
 });
 
@@ -97,6 +103,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const matches = (entry) => entry.id === id && entry.requestId === requestId;
   const key = windowId + ":" + id + ":" + (requestId ?? "");
 
+  if (type === "start-facts") {
+    Promise.all([enqueue(windowId, id, true), chrome.storage.session.set({ ["view:" + windowId]: "facts" })])
+      .then(() => sendResponse(true), () => sendResponse(false));
+    return true;
+  }
   if (type === "dismiss-summary") {
     writeQueue(windowId, (queue) => queue.filter((entry) => !matches(entry))).then(() => {
       requests.get(key)?.controller.abort();
@@ -104,11 +115,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }, () => sendResponse(false));
     return true;
   }
-  if (type === "save-summary") {
+  if (type === "save-summary" || type === "save-facts") {
     if (result?.id !== id) return;
     writeQueue(windowId, async (queue) => {
       const index = queue.findIndex(matches);
-      if (index === -1) return queue;
+      if (index === -1 || Boolean(queue[index].facts) !== (type === "save-facts")) return queue;
+      if (type === "save-facts") return queue.with(index, { ...queue[index], result });
       let watched = false;
       try {
         await chrome.storage.local.set({ [watchedVideoPrefix + id]: true });

@@ -9,6 +9,17 @@ Quick Summary reads YouTube captions and gives you a recap with key details, a v
 3. Open or refresh YouTube. Click a video or Shorts thumbnail to play it in place, and click again to stop. Select **Full screen** to expand the preview or **Open video** to stop the preview and open the video in a new tab. To get a recap, right-click a thumbnail or video title and choose **Quick Summary for YouTube → Quick Summary**.
 4. If the panel shows **Set up AI**, click it once. Keep the panel open while Chrome downloads its on-device model.
 
+## Fact Check
+
+1. Right-click a YouTube video or Short and choose **Quick Summary for YouTube → Fact Check**, or click **Fact Check** on a recap. Keep the panel open while Chrome reads the captions.
+2. Review up to five statements and their timestamps. You can click a time to hear what the speaker said. Long transcripts may be sampled. Opinions, predictions and unclear statements stay unrated. Use **Mark as opinion** if Chrome mistakes a judgment for a factual claim.
+3. Review the search terms. Uncheck anything you want to keep private. **Check selected** sends only the checked search terms to English Wikipedia and Europe PMC. **Stop checking** cancels work still in progress.
+4. Expand the sources under each claim for the passages and clickable citations. A source can support the statement, differ from it or disagree with another source. Related reading alone leaves the claim unverified. Select a claim to check again, or use **×** to remove the check.
+
+Chrome compares the evidence on your device. Automated matching can miss qualifiers, especially for changing events, estimates, quotes and automatically generated captions. Read the linked material before relying on a rating. Wikipedia excerpts link to the contributing authors’ article revision under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Europe PMC links open individual publication records. When available, **Original paper** follows its DOI to the publisher. Excerpts may have spacing and formatting normalized.
+
+Fact checks last for this browser session. They leave recaps, saved videos and the local Watched badge unchanged.
+
 ## Save for later
 
 Right-click a YouTube thumbnail, video title, or playing preview. Choose **Quick Summary for YouTube → Save for later**. Click **View list** in the confirmation, choose **Open saved list** from the same menu, or open the **Saved** tab in the side panel. Click a saved title to watch it in a new tab. Use **×** to remove that entry.

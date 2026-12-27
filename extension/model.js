@@ -32,13 +32,13 @@ export function modelAvailability() {
   return globalThis.LanguageModel?.availability(modelOptions) ?? Promise.resolve("unavailable");
 }
 
-export function createModel(signal, onProgress) {
+export function createModel(signal, onProgress, system = instructions) {
   return LanguageModel.create({
     ...modelOptions,
     signal,
     topK: 1,
     temperature: 0,
-    initialPrompts: [{ role: "system", content: instructions }],
+    initialPrompts: [{ role: "system", content: system }],
     monitor(monitor) {
       monitor.addEventListener("downloadprogress", (event) => onProgress?.(event.loaded));
     }

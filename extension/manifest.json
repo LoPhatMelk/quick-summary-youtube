@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Quick Summary for YouTube",
-  "version": "1.1.24",
-  "description": "Queue YouTube recaps, check titles, and preview videos from their thumbnails.",
+  "version": "1.2.0",
+  "description": "Preview YouTube videos and Shorts, get quick recaps and check claims against linked sources.",
   "minimum_chrome_version": "138",
   "permissions": ["contextMenus", "scripting", "sidePanel", "storage"],
   "host_permissions": ["https://www.youtube.com/*"],

@@ -1,9 +1,14 @@
 import { analyze, createModel, modelAvailability } from "./model.js";
+import { extractClaims, extractionPrompt } from "./claims.js";
+import { showFacts } from "./fact-check.js";
 import { savedPrefix } from "./saved.js";
 import { formatTime, watchUrl } from "./video.js";
 
 const el = (id) => document.getElementById(id);
 const jobs = new Map();
+const jobKey = (request) => (request.facts ? "facts:" : "recap:") + request.id;
+const views = ["recaps", "facts", "saved"];
+let activeView = "recaps";
 const maxConcurrent = 3;
 const labels = {
   delivers: "Delivers",
@@ -25,7 +30,12 @@ function renderBanner() {
   const title = el("status-title");
   const message = el("status-text");
   const action = el("status-action");
-  el("status").hidden = jobs.size > 0 && modelState === "available";
+  const facts = activeView === "facts";
+  const visible = Array.from(jobs.values()).filter((job) => Boolean(job.request.facts) === facts);
+  // A late model-availability response must not insert a setup banner above
+  // completed cards and move the reader's scroll position.
+  const ready = modelState === "available" || visible.every((job) => job.state === "done");
+  el("status").hidden = activeView === "saved" || visible.length > 0 && ready;
   el("progress").hidden = modelState !== "setting-up";
   action.hidden = modelState !== "needs-setup" && modelState !== "setup-error";
   if (modelState === "needs-setup" || modelState === "setup-error") {
@@ -39,6 +49,9 @@ function renderBanner() {
   } else if (modelState === "unavailable") {
     title.textContent = "Chrome AI unavailable";
     message.textContent = "Update desktop Chrome and check Chrome’s built-in AI requirements.";
+  } else if (facts) {
+    title.textContent = "Check a video’s claims";
+    message.textContent = "Right-click a YouTube thumbnail and choose Fact Check, or start from a recap. Review statements here before searching for sources.";
   } else {
     title.textContent = "Pick a video";
     message.textContent = "Right-click a thumbnail, open the Quick Summary for YouTube menu and choose Quick Summary.";
@@ -53,6 +66,24 @@ function createJob(request) {
   const job = { request, card, fields, state: "queued", controller: new AbortController() };
   fields.title.textContent = request.title || "YouTube video";
   fields.video.href = watchUrl(request.id);
+  if (request.facts) {
+    fields.dismiss.title = "Dismiss fact check";
+    fields.dismiss.setAttribute("aria-label", fields.dismiss.title);
+    fields["dismiss-error"].textContent = "Couldn’t dismiss this fact check. Try again.";
+  } else {
+    fields.check.addEventListener("click", async () => {
+      fields.check.disabled = true;
+      try {
+        const started = await chrome.runtime.sendMessage({ type: "start-facts", request });
+        if (!started) throw new Error();
+        jobs.get("facts:" + request.id)?.card.scrollIntoView({ block: "start" });
+      } catch {
+        fields.check.textContent = "Retry Fact Check";
+      } finally {
+        fields.check.disabled = false;
+      }
+    });
+  }
   fields.dismiss.addEventListener("click", async () => {
     fields.dismiss.disabled = true;
     fields["dismiss-error"].hidden = true;
@@ -68,7 +99,8 @@ function createJob(request) {
     setJobState(job, "queued", "Queued");
     drain();
   });
-  el("queue").append(card);
+  if (request.facts) el("facts").prepend(card);
+  else el("queue").append(card);
   return job;
 }
 
@@ -86,6 +118,14 @@ function showResult(job, result) {
   const { fields } = job;
   setJobState(job, "done", "");
   fields.title.textContent = result.title;
+  if (job.request.facts) {
+    fields.facts.hidden = false;
+    showFacts(fields.facts, result, job.controller.signal, () =>
+      chrome.runtime.sendMessage({ type: "save-facts", request: job.request, result })
+    );
+    return;
+  }
+  fields.check.hidden = false;
   fields.summary.textContent = result.summary;
   fields.summary.hidden = false;
   fields["verdict-block"].hidden = false;
@@ -105,7 +145,7 @@ function showResult(job, result) {
 }
 
 function syncQueue(entries = []) {
-  const requests = new Map(entries.map((request) => [request.id, request]));
+  const requests = new Map(entries.map((request) => [jobKey(request), request]));
   for (const [id, job] of jobs) {
     const request = requests.get(id);
     if (request && request.requestId === job.request.requestId) continue;
@@ -115,10 +155,10 @@ function syncQueue(entries = []) {
   }
 
   for (const request of entries) {
-    let job = jobs.get(request.id);
+    let job = jobs.get(jobKey(request));
     if (!job) {
       job = createJob(request);
-      jobs.set(request.id, job);
+      jobs.set(jobKey(request), job);
     }
     if (request.result && job.state !== "done") showResult(job, request.result);
   }
@@ -145,8 +185,10 @@ async function run(job) {
   const { signal } = job.controller;
   let session;
   try {
-    const model = createModel(signal);
-    const captions = job.evidence ?? chrome.runtime.sendMessage({ type: "get-transcript", request });
+    const model = createModel(signal, undefined, request.facts ? extractionPrompt : undefined);
+    // Reuse captions already read in this panel without persisting transcripts.
+    const sibling = jobs.get(jobKey({ id: request.id, facts: !request.facts }));
+    const captions = job.evidence ?? sibling?.evidence ?? chrome.runtime.sendMessage({ type: "get-transcript", request });
     const outcomes = await Promise.allSettled([model, captions]);
     if (outcomes[0].status === "fulfilled") session = outcomes[0].value;
     if (signal.aborted || job.state === "done") return;
@@ -161,6 +203,19 @@ async function run(job) {
       return;
     }
     job.evidence = evidence;
+    if (request.facts) {
+      setJobState(job, "working", "Finding claims on this device…");
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
+      const result = { ...await extractClaims(session, evidence.rows, deadline), title, id: request.id };
+      if (signal.aborted || job.state === "done") return;
+      const saved = await chrome.runtime.sendMessage({ type: "save-facts", request, result }).catch(() => false);
+      if (!saved && !signal.aborted && job.state !== "done") {
+        showResult(job, result);
+        fields.source.textContent = "Couldn’t save this check. Keep the panel open.";
+        fields.source.hidden = false;
+      }
+      return;
+    }
     setJobState(job, "working", "Writing recap…");
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
     const result = { ...await analyze(session, title, evidence.rows, deadline), title, id: request.id };
@@ -173,7 +228,8 @@ async function run(job) {
   } catch (error) {
     if (signal.aborted) return;
     console.error(error);
-    if (job.state !== "done") setJobState(job, "error", "Chrome couldn’t finish this recap. Try again.");
+    if (job.state !== "done") setJobState(job, "error", request.facts
+      ? "Chrome couldn’t identify claims. Try again." : "Chrome couldn’t finish this recap. Try again.");
   } finally {
     session?.destroy();
   }
@@ -197,11 +253,12 @@ async function setupModel() {
 }
 
 function showView(view) {
-  const saved = view === "saved";
-  el("saved").hidden = !saved;
-  el("recaps").hidden = saved;
-  el("show-saved").setAttribute("aria-pressed", String(saved));
-  el("show-recaps").setAttribute("aria-pressed", String(!saved));
+  activeView = views.includes(view) ? view : "recaps";
+  for (const name of views) {
+    el(name).hidden = name !== activeView;
+    el("show-" + name).setAttribute("aria-pressed", String(name === activeView));
+  }
+  renderBanner();
 }
 
 const savedDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -253,7 +310,7 @@ async function initialize() {
   const key = "queue:" + windowId;
   const viewKey = "view:" + windowId;
   let observedView = false;
-  for (const view of ["recaps", "saved"]) {
+  for (const view of views) {
     el("show-" + view).addEventListener("click", () => {
       showView(view);
       chrome.storage.session.set({ [viewKey]: view }).catch(console.warn);

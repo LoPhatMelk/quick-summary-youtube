@@ -64,6 +64,7 @@ progress { accent-color: var(--accent); width: 100%; height: 10px; margin-top: 1
 
 .queue {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   margin-top: 17px;
 }
@@ -173,7 +174,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 
 .views {
   display: flex;
-  gap: 20px;
+  gap: clamp(8px, 4vw, 20px);
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
 }
 
@@ -240,3 +242,60 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
   border-left-color: currentColor;
   margin-left: 2px;
 }
+
+/* Fact Check */
+.queue, .claim, .claim-options, .fact-terms { min-width: 0; }
+.fact-link {
+  padding: 5px 0;
+  background: transparent;
+  color: var(--accent);
+}
+.fact-link:hover { background: transparent; text-decoration: underline; }
+.fact-link:disabled, .check-selected:disabled { opacity: .58; cursor: default; }
+.fact-note, .caution, .fact-consent {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.fact-note:not(:empty), .caution:not(:empty) { margin-top: 8px; }
+.caution { color: #f4dd9e; }
+.fact-consent {
+  margin: 12px 0;
+  padding: 12px;
+  background: #272f20;
+  border-radius: 9px;
+  color: #dce7cd;
+}
+.check-selected { margin-top: 10px; }
+.claim {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.claim:last-child { border-bottom: 1px solid var(--line); }
+.claim-head, .claim-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12px;
+}
+.claim a { color: var(--accent); text-underline-offset: 3px; }
+.claim-head a { font-variant-numeric: tabular-nums; font-weight: 600; }
+.claim .badge { color: #dde0d8; background: #363a34; }
+.claim .badge[data-verdict="supported"] { color: var(--accent); background: #313e28; }
+.claim .badge:is([data-verdict="mixed"], [data-verdict="differs"]) { color: #f4dd9e; background: #413923; }
+.claim-text { margin-top: 7px; font-size: 14px; line-height: 1.5; }
+.claim-options:not(:empty) { margin-top: 5px; }
+.claim-options button { text-decoration: underline; text-underline-offset: 3px; font-size: 12px; font-weight: 500; color: #d0d9c9; }
+.fact-terms { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--muted); }
+.fact-terms input { accent-color: var(--accent); margin: 0; width: 16px; height: 16px; flex: none; }
+.evidence { font-size: 13px; margin-top: 8px; }
+.evidence summary { font-weight: 600; cursor: pointer; }
+.evidence summary:focus-visible { outline: 2px solid var(--accent); }
+.passage { margin-top: 10px; padding-left: 10px; border-left: 2px solid #48583a; }
+.passage a { display: inline-block; line-height: 1.35; }
+.passage blockquote { margin: 5px 0 0; color: #d8ddcf; line-height: 1.45; }
+.passage .fact-note { margin: 3px 0; }

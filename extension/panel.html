@@ -16,6 +16,7 @@
 
     <nav class="views" aria-label="Quick Summary sections">
       <button type="button" id="show-recaps" aria-controls="recaps" aria-pressed="true">Recaps</button>
+      <button type="button" id="show-facts" aria-controls="facts" aria-pressed="false">Fact Check</button>
       <button type="button" id="show-saved" aria-controls="saved" aria-pressed="false">
         <svg width="14" height="16" viewBox="0 0 14 16" fill="none" aria-hidden="true">
           <path d="M2 1.5h10v13l-5-3-5 3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
@@ -24,18 +25,19 @@
       </button>
     </nav>
 
-    <div id="recaps">
-      <section class="status" id="status" aria-labelledby="status-title">
-        <div role="status">
-          <h2 id="status-title">Pick a video</h2>
-          <p id="status-text">Right-click a thumbnail, open the Quick Summary for YouTube menu and choose Quick Summary.</p>
-        </div>
-        <progress id="progress" max="1" aria-label="AI model download progress" hidden></progress>
-        <button type="button" id="status-action" hidden>Set up AI</button>
-      </section>
+    <section class="status" id="status" aria-labelledby="status-title">
+      <div role="status">
+        <h2 id="status-title">Pick a video</h2>
+        <p id="status-text">Right-click a thumbnail, open the Quick Summary for YouTube menu and choose Quick Summary.</p>
+      </div>
+      <progress id="progress" max="1" aria-label="AI model download progress" hidden></progress>
+      <button type="button" id="status-action" hidden>Set up AI</button>
+    </section>
 
+    <div id="recaps">
       <section class="queue" id="queue" aria-label="Video summaries"></section>
     </div>
+    <section class="queue" id="facts" aria-label="Video fact checks" hidden></section>
 
     <section id="saved" aria-label="Saved videos" hidden>
       <div class="status" id="saved-empty">
@@ -77,7 +79,9 @@
           <p class="badge" data-field="verdict"></p>
           <p class="reason" data-field="reason"></p>
         </div>
+        <div data-field="facts" hidden></div>
         <div class="result-actions" data-field="actions" hidden>
+          <button class="fact-link" type="button" data-field="check" hidden>Fact Check</button>
           <button type="button" data-field="retry" hidden>Try again</button>
           <a class="button" data-field="jump" target="_blank" rel="noopener" hidden></a>
           <a class="secondary-link" data-field="video" target="_blank" rel="noopener">Open video</a>
