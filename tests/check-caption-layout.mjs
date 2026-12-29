@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 // Reproduce a top-anchored, oversized roll-up independently of cue timing.
 export async function checkCaptionLayout(feed) {
   const result = await feed.evaluate("(" + (() => {
-    const h = document.fullscreenElement;
+    const full = !!document.fullscreenElement;
+    const h = document.fullscreenElement ?? document.querySelector("ytd-video-preview[data-quick-summary-next]");
+    const frame = h.getBoundingClientRect();
     const captions = document.createElement("div");
     captions.className = "ytp-caption-window-container";
     const box = document.createElement("div");
@@ -34,8 +36,12 @@ export async function checkCaptionLayout(feed) {
         return r.top >= lines.top - 1 && r.bottom <= lines.bottom + 1;
       }).map(el => el.textContent);
       return {
-        centered: Math.abs(b.left + b.width / 2 - innerWidth / 2) < 1,
-        nearBottom: b.top > innerHeight * 0.65 && b.bottom < seek.top - 35,
+        full,
+        centered: Math.abs(b.left + b.width / 2 - frame.left - frame.width / 2) < 2,
+        nearBottom: full ? b.top > innerHeight * 0.65 && b.bottom < seek.top - 35 :
+          b.bottom <= h.querySelector(".quick-summary-mute").getBoundingClientRect().top &&
+          b.top > h.querySelector(".quick-summary-fullscreen").getBoundingClientRect().bottom,
+        shown: box.checkVisibility({ checkVisibilityCSS: true }),
         font: parseFloat(getComputedStyle(text.lastChild.firstChild).fontSize),
         visible
       };
@@ -43,7 +49,8 @@ export async function checkCaptionLayout(feed) {
       captions.remove();
     }
   }).toString() + ")()");
-  assert.ok(result.centered && result.nearBottom && result.font >= 16 && result.font <= 28,
+  const readable = result.full ? result.font >= 16 && result.font <= 28 : result.font >= 12 && result.font <= 15;
+  assert.ok(result.centered && result.nearBottom && result.shown && readable,
     "Place compact captions above the timeline " + JSON.stringify(result));
   assert.deepEqual(result.visible, ["Three", "Four"], "Keep the two latest rolling caption lines");
 }

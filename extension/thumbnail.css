@@ -130,10 +130,10 @@ ytd-video-preview:has(.quick-summary-cc:not([aria-pressed="true"])):not(:has(.ad
 ytd-video-preview:has(.ad-showing, .ad-interrupting) .quick-summary-playback,
 ytd-video-preview:has(.quick-summary-playback):not(:has(.ad-showing, .ad-interrupting))
   :is(.ytPlayerProgressBarHost, .ytp-progress-bar-container, .ytInlinePlayerControlsTimeDisplay,
-      .ytInlinePlayerControlsTopRightControlsCircleButton:has(ytm-mute-button), .ytmMuteButtonButton),
+      .ytInlinePlayerControlsTopRightControlsCircleButton:has(ytm-mute-button, ytm-closed-captioning-button),
+      .ytmMuteButtonButton, .ytmClosedCaptioningButtonButton, .ytp-subtitles-button),
 ytd-video-preview:fullscreen:has(.quick-summary-playback):not(:has(.ad-showing, .ad-interrupting))
-  :is(.ytInlinePlayerControlsTopRightControlsCircleButton:has(ytm-closed-captioning-button),
-      .ytmClosedCaptioningButtonButton, .ytp-subtitles-button, .ytp-mute-button, .ytp-unmute) {
+  :is(.ytp-mute-button, .ytp-unmute) {
   display: none !important;
 }
 
@@ -149,7 +149,7 @@ ytd-video-preview .quick-summary-playback {
   z-index: 22;
   inset: auto 0 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 30px 31%;
+  grid-template-columns: minmax(0, 1fr) 30px 29% 38px;
   align-items: center;
   box-sizing: border-box;
   padding: 10px 12px 2px;
@@ -269,6 +269,32 @@ ytd-video-preview:not(:fullscreen)[data-quick-summary-next^="Preview playing"]:h
   }
 }
 
+/* The active preview already has a status label above its controls. */
+a[data-quick-summary-next="Click to stop"]::after { display: none; }
+
+/* Leave YouTube's top-right Watch later and queue buttons accessible. */
+ytd-video-preview:not(:fullscreen) .quick-summary-cc {
+  justify-self: end;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: white;
+  background: transparent;
+  font: 800 13px/1 system-ui, sans-serif;
+  letter-spacing: -0.5px;
+  outline: 2px solid currentColor;
+  outline-offset: -5px;
+  cursor: pointer;
+}
+ytd-video-preview:not(:fullscreen):has(a.ytdVideoPreviewMediaContainerLink[href*="/shorts/"]) .quick-summary-playback {
+  grid-template-columns: minmax(0, 1fr) 28px 23% 34px;
+  padding-inline: 7px;
+  font-size: 11px;
+}
+ytd-video-preview:not(:fullscreen) .quick-summary-cc:enabled:hover { background: #303234; }
+
 /* Keep the center of the full-screen video clickable. Only the actual
    controls receive pointer events above the picture. */
 ytd-video-preview:fullscreen {
@@ -366,12 +392,14 @@ ytd-video-preview:fullscreen .quick-summary-time-tooltip {
   padding: 6px 10px;
   border-radius: 6px;
 }
-ytd-video-preview:fullscreen:has(.quick-summary-playback):not(:has(.ad-showing, .ad-interrupting))
-  .ytp-caption-window-container {
-  /* YouTube computes thumbnail-sized line offsets and can anchor a Short at
-     the top. Stack its live cues above the timeline and its hover timestamp. */
+ytd-video-preview:fullscreen .ytp-caption-window-container {
   --qs-cc-size: clamp(16px, 2.25vh, 28px);
-  inset: auto 0 calc(var(--qs-controls-height) + 28px) !important;
+  --qs-cc-bottom: calc(var(--qs-controls-height) + 28px);
+}
+ytd-video-preview:has(.quick-summary-playback):not(:has(.ad-showing, .ad-interrupting))
+  .ytp-caption-window-container {
+  /* Keep cues above the tile controls or the full-screen timeline. */
+  inset: auto 0 var(--qs-cc-bottom, 58px) !important;
   width: 100% !important;
   height: auto !important;
   display: flex;
@@ -386,7 +414,7 @@ ytd-video-preview:fullscreen:has(.quick-summary-playback):not(:has(.ad-showing, 
     transform: none !important;
     box-sizing: border-box;
     width: fit-content !important;
-    max-width: min(92vw, 32em) !important;
+    max-width: min(92%, 32em) !important;
     height: auto !important;
     padding: .14em .38em !important;
     border-radius: .3em;
@@ -394,7 +422,7 @@ ytd-video-preview:fullscreen:has(.quick-summary-playback):not(:has(.ad-showing, 
     pointer-events: none;
   }
   & :is(.caption-window, .captions-text, .caption-visual-line, .ytp-caption-segment) {
-    font-size: var(--qs-cc-size) !important;
+    font-size: var(--qs-cc-size, 13px) !important;
     line-height: 1.25 !important;
   }
   & .ytp-caption-segment {
@@ -461,12 +489,12 @@ ytd-video-preview:fullscreen .quick-summary-tools .quick-summary-cc {
   outline: 2px solid currentColor;
   outline-offset: -9px;
 }
-ytd-video-preview:fullscreen .quick-summary-cc[aria-pressed="true"] { color: #d6f77d; }
-ytd-video-preview:fullscreen .quick-summary-cc:disabled { opacity: .42; cursor: default; }
+ytd-video-preview[data-quick-summary-next] .quick-summary-cc[aria-pressed="true"] { color: #d6f77d; }
+ytd-video-preview[data-quick-summary-next] .quick-summary-cc:disabled { opacity: .48; cursor: default; }
 ytd-video-preview:fullscreen .quick-summary-tools :is(button:enabled, select:enabled):hover {
   background-color: #ffffff26;
 }
-ytd-video-preview:fullscreen .quick-summary-cc:focus-visible { box-shadow: 0 0 0 2px #d6f77d; }
+ytd-video-preview .quick-summary-cc:focus-visible { box-shadow: 0 0 0 2px #d6f77d; }
 .quick-summary-resolution {
   position: relative;
   min-width: 0;

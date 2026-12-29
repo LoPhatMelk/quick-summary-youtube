@@ -112,7 +112,7 @@
     if (available && button.getAttribute("aria-pressed") !== String(player.isSubtitlesOn())) {
       restoreCaptionSetting();
     }
-    if (available && event.detail === true && document.fullscreenElement === preview) {
+    if (available && event.detail === true) {
       captionChoice = !player.isSubtitlesOn();
     }
     if (available && player.isSubtitlesOn() !== captionChoice) {

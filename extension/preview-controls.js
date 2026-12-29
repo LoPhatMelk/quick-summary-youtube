@@ -76,7 +76,7 @@ function addPreviewControls(current, formatTime) {
   skips.append(back, forward);
 
   const captions = element("button", "cc");
-  captions.hidden = true;
+  // Use one control in both views, out of the way of YouTube's Watch later overlay.
   tools.append(captions);
   captions.type = "button";
   captions.setAttribute("aria-label", "Closed captions");
@@ -104,7 +104,6 @@ function addPreviewControls(current, formatTime) {
   }
   player.addEventListener("fullscreenchange", () => {
     const expanded = document.fullscreenElement === player;
-    captions.hidden = !expanded;
     if (expanded) {
       tools.append(picker);
       bar.append(skips);
