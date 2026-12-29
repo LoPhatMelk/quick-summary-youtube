@@ -73,6 +73,15 @@
     return anchor.closest("ytd-rich-item-renderer") ?? anchor.closest(cards);
   }
 
+  function thumbnailTitle(anchor) {
+    const card = thumbnailCard(anchor);
+    const heading = card?.querySelector("#video-title, h3 a, h4 a, h3, h4");
+    const title = heading?.title || heading?.textContent?.trim() || anchor.title ||
+      anchor.querySelector("img")?.alt || anchor.getAttribute("aria-label") ||
+      (anchor.matches(thumbnails) ? "" : anchor.textContent);
+    return title?.replace(/\s+/g, " ").trim() ?? "";
+  }
+
   // Keep the title of the exact right-click target even if YouTube recycles
   // the card while Chrome's menu is open. Only a Save action stores the title.
   let contextVideo;
@@ -85,12 +94,7 @@
     const id = videoId(link?.href);
     if (!id) return;
     const anchor = preview?.id === id && preview.player?.contains(link) ? preview.anchor : link;
-    const card = thumbnailCard(anchor);
-    const heading = card?.querySelector("#video-title, h3 a, h3, h4");
-    const title = heading?.title || heading?.textContent?.trim() || anchor.title ||
-      anchor.querySelector("img")?.alt || anchor.getAttribute("aria-label") ||
-      (anchor.matches(thumbnails) ? "" : anchor.textContent);
-    contextVideo = { id, title: title?.replace(/\s+/g, " ").trim() ?? "" };
+    contextVideo = { id, title: thumbnailTitle(anchor) };
   }, true);
 
   function showSavedNotice(text) {
@@ -290,6 +294,14 @@
       if (event.target !== player || !current.restoreFeed) return;
       if (!expanded()) return exitPreview(event);
       fullscreenButton.textContent = "Exit full screen";
+      if (current.title) {
+        const title = document.createElement("div");
+        title.className = "quick-summary-preview-title";
+        title.dir = "auto";
+        title.textContent = current.title;
+        player.append(title);
+        signal.addEventListener("abort", () => title.remove(), { once: true });
+      }
       updateLabel();
       // A looping video never sends ended. Restore the native setting on release.
       if (video()?.loop) {
@@ -496,7 +508,7 @@
     const card = thumbnailCard(anchor) ?? anchor;
     const url = new URL(anchor.href);
     const short = url.origin === location.origin && url.pathname.startsWith("/shorts/");
-    const current = { anchor, id, card, short };
+    const current = { anchor, id, card, short, title: thumbnailTitle(anchor) };
     preview = current;
     const requestPlayer = () => !anchor.dispatchEvent(new Event("quick-summary-play-thumbnail", {
       bubbles: true,

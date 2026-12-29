@@ -149,7 +149,7 @@ ytd-video-preview .quick-summary-playback {
   z-index: 22;
   inset: auto 0 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 30px 29% 38px;
+  grid-template-columns: minmax(0, 1fr) 30px 26% 36px 34px;
   align-items: center;
   box-sizing: border-box;
   padding: 10px 12px 2px;
@@ -289,24 +289,99 @@ ytd-video-preview:not(:fullscreen) .quick-summary-cc {
   cursor: pointer;
 }
 ytd-video-preview:not(:fullscreen):has(a.ytdVideoPreviewMediaContainerLink[href*="/shorts/"]) .quick-summary-playback {
-  grid-template-columns: minmax(0, 1fr) 28px 23% 34px;
+  grid-template-columns: minmax(0, 1fr) 28px 22% 32px 30px;
   padding-inline: 7px;
   font-size: 11px;
 }
+ytd-video-preview:not(:fullscreen) .quick-summary-time { white-space: normal; }
 ytd-video-preview:not(:fullscreen) .quick-summary-cc:enabled:hover { background: #303234; }
+
+/* Let Chrome open its native menu outside the small preview's bounds. */
+.quick-summary-font {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  min-width: 0;
+  border-radius: 6px;
+  font: 650 14px/1 Roboto, "Segoe UI", Arial, sans-serif;
+  letter-spacing: -.5px;
+}
+.quick-summary-font::after {
+  content: "";
+  width: 0;
+  border: 3px solid transparent;
+  border-bottom: 0;
+  border-top-color: currentColor;
+}
+.quick-summary-font:has(:enabled):hover { background: #ffffff26; }
+.quick-summary-font:has(:focus-visible) { box-shadow: 0 0 0 2px #d6f77d; }
+.quick-summary-font:has(:disabled) { opacity: .48; }
+.quick-summary-caption-size {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  color-scheme: dark;
+  font: 500 15px/1.3 system-ui, sans-serif;
+}
+.quick-summary-caption-size:disabled { cursor: default; }
+ytd-video-preview:fullscreen .quick-summary-font {
+  flex: none;
+  width: 48px;
+  height: 52px;
+  border-radius: 10px;
+  font-size: 21px;
+}
 
 /* Keep the center of the full-screen video clickable. Only the actual
    controls receive pointer events above the picture. */
 ytd-video-preview:fullscreen {
   --qs-edge: clamp(16px, 2vw, 40px);
   --qs-controls-height: clamp(110px, 12vh, 140px);
-  --qs-tools-width: min(calc(100% - 2 * var(--qs-edge)), clamp(422px, 12vw + 296px, 496px));
+  --qs-tools-width: min(calc(100% - 2 * var(--qs-edge)), clamp(430px, 15vw + 300px, 546px));
   --qs-font: Roboto, "Segoe UI", Arial, sans-serif;
 }
 ytd-video-preview:fullscreen[data-quick-summary-next]::after {
   left: var(--qs-edge);
   top: 86px;
   font-family: var(--qs-font);
+}
+/* Center the title between the two control groups on wide screens. */
+ytd-video-preview:fullscreen .quick-summary-preview-title {
+  position: absolute;
+  z-index: 20;
+  top: 47px;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: calc(100% - 2 * (var(--qs-edge) + var(--qs-tools-width) + 12px));
+  box-sizing: border-box;
+  padding: 5px 12px;
+  border-radius: 10px;
+  color: white;
+  background: #101214d9;
+  font: 600 clamp(17px, 1.1vw, 22px)/1.2 var(--qs-font);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+@media (max-width: 1650px) {
+  /* Share the status row when the gap between the controls gets small. */
+  ytd-video-preview:fullscreen .quick-summary-preview-title {
+    top: 86px;
+    transform: translateX(-50%);
+    max-width: calc(100% - 2 * (var(--qs-edge) + 212px));
+  }
 }
 ytd-video-preview:fullscreen .quick-summary-preview-actions {
   left: var(--qs-edge);
@@ -422,7 +497,7 @@ ytd-video-preview:has(.quick-summary-playback):not(:has(.ad-showing, .ad-interru
     pointer-events: none;
   }
   & :is(.caption-window, .captions-text, .caption-visual-line, .ytp-caption-segment) {
-    font-size: var(--qs-cc-size, 13px) !important;
+    font-size: calc(var(--qs-cc-size, 13px) * var(--qs-cc-scale, 1)) !important;
     line-height: 1.25 !important;
   }
   & .ytp-caption-segment {
@@ -497,6 +572,7 @@ ytd-video-preview:fullscreen .quick-summary-tools :is(button:enabled, select:ena
 ytd-video-preview .quick-summary-cc:focus-visible { box-shadow: 0 0 0 2px #d6f77d; }
 .quick-summary-resolution {
   position: relative;
+  flex: none;
   min-width: 0;
   color: white;
 }
@@ -541,10 +617,26 @@ ytd-video-preview .quick-summary-cc:focus-visible { box-shadow: 0 0 0 2px #d6f77
 @media (max-width: 920px) {
   ytd-video-preview:fullscreen .quick-summary-tools { top: 86px; }
   ytd-video-preview:fullscreen[data-quick-summary-next]::after { top: 156px; }
+  ytd-video-preview:fullscreen .quick-summary-preview-title {
+    top: 156px;
+    left: calc(var(--qs-edge) + 212px);
+    max-width: calc(100% - 2 * var(--qs-edge) - 212px);
+    transform: none;
+  }
+}
+@media (max-width: 620px) {
+  ytd-video-preview:fullscreen .quick-summary-preview-title {
+    top: 184px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100% - 2 * var(--qs-edge));
+    font-size: 15px;
+  }
 }
 @media (max-width: 500px) {
   ytd-video-preview:fullscreen .quick-summary-tools { gap: 2px; padding: 2px; }
   ytd-video-preview:fullscreen .quick-summary-tools input.quick-summary-volume { margin-right: 0; }
+  ytd-video-preview:fullscreen .quick-summary-font { width: 36px; font-size: 17px; }
   .quick-summary-quality { padding-left: 6px; font-size: 14px; }
   .quick-summary-resolution::before, .quick-summary-resolution::after { display: none; }
 }

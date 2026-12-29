@@ -116,10 +116,37 @@ try {
     const fullButton = 'document.querySelector(".quick-summary-fullscreen")';
     const gridWidth = () => feed.evaluate("targetGrid?.getBoundingClientRect().width");
     const width = await gridWidth();
+    const heading = await feed.evaluate(`targetCard.closest("yt-lockup-view-model, ytm-shorts-lockup-view-model")
+      .querySelector("h3, h4").innerText`);
+    assert.ok(heading.trim());
+    const title = ".quick-summary-preview-title";
+    const checkTitle = async () => {
+      const result = await feed.evaluate(`(() => {
+        const h = document.fullscreenElement;
+        const t = h.querySelector("${title}");
+        const box = t.getBoundingClientRect();
+        const bars = [...h.querySelectorAll(".quick-summary-preview-actions, .quick-summary-tools")];
+        return {
+          text: t.innerText, visible: t.checkVisibility({ checkVisibilityCSS: true }),
+          centered: Math.abs(box.left + box.width / 2 - innerWidth / 2) < 1,
+          clear: box.top >= 0 && box.bottom < 150 && bars.length === 2 && bars.every(el => {
+            const r = el.getBoundingClientRect();
+            return box.top >= r.bottom || box.left >= r.right || box.right <= r.left;
+          }),
+          passive: getComputedStyle(t).pointerEvents === "none"
+        };
+      })()`);
+      assert.equal(result.text, heading.replace(/\s+/g, " ").trim(), "Show the selected card's title");
+      assert.ok(result.visible && result.centered && result.clear && result.passive, JSON.stringify(result));
+    };
+    assert.equal(await feed.evaluate(`!!document.querySelector("${title}")`), false);
     await click(fullButton);
-    await wait(() => feed.evaluate("!!document.fullscreenElement"), "Enter full screen");
+    await wait(() => feed.evaluate(`document.fullscreenElement?.querySelector("${title}")?.innerText`),
+      "Show a title when entering full screen");
+    await checkTitle();
     await viewport(3413, 1620);
     await pause(700);
+    await checkTitle();
     if (!shorts) assert.equal(await gridWidth(), width, "Keep columns at the original width");
     assert.equal(await feed.evaluate('targetCard.hasAttribute("data-quick-summary-watched")'), false);
     await click(fullButton);
@@ -128,7 +155,7 @@ try {
     await pause(75);
     await viewport(1100, 720);
     await wait(() => feed.evaluate(`targetCard.hasAttribute("data-quick-summary-watched") &&
-      !document.querySelector("[data-quick-summary-hold],[data-quick-summary-next]") &&
+      !document.querySelector("[data-quick-summary-hold],[data-quick-summary-next],.quick-summary-preview-title") &&
       ![...document.querySelectorAll("ytd-video-preview video")].some(v => !v.paused)`),
       "Stop the player, mark the card and release the grid");
     await pause(1000);
@@ -139,7 +166,7 @@ try {
     expected.local[key] = true;
     assert.deepEqual(await panelState(), expected, "Only the selected Watched key may change");
     console.log(shorts ? "Short" : "Video", before.positions.length, "cards unchanged, scroll", before.scroll,
-      "preserved. Watched added. Recaps and saved list intact.");
+      "preserved. Title fits at both widths. Watched added. Recaps and saved list intact.");
     await chrome.send("Target.closeTarget", { targetId:feed.targetId });
   }
 } finally {

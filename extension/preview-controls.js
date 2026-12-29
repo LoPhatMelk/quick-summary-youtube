@@ -83,6 +83,44 @@ function addPreviewControls(current, formatTime) {
   captions.textContent = "CC";
   captions.title = "Closed captions unavailable for this preview";
   captions.disabled = true;
+  const font = element("label", "font");
+  font.textContent = "Aa";
+  const size = element("select", "caption-size");
+  size.setAttribute("aria-label", "Caption size");
+  const levels = [75, 100, 125, 150, 175, 200];
+  for (const level of levels) size.add(new Option(level + "%", String(level)));
+  font.append(size);
+  tools.append(font);
+
+  // Keep text size independent of CC being on or off for this video.
+  const defaults = { captionSizeTile: 150, captionSizeFullscreen: 100 };
+  const sizes = {};
+  const sizeKey = () => document.fullscreenElement === player ? "captionSizeFullscreen" : "captionSizeTile";
+  function showSize() {
+    const key = sizeKey();
+    const percent = sizes[key] ?? defaults[key];
+    size.value = String(percent);
+    size.title = "Caption size · " + percent + "%";
+    player.style.setProperty("--qs-cc-scale", String(percent / 100));
+  }
+  showSize();
+  chrome.storage.local.get(defaults).then(saved => {
+    if (signal.aborted) return;
+    for (const key of Object.keys(defaults)) {
+      if (levels.includes(saved[key])) sizes[key] ??= saved[key];
+    }
+    showSize();
+  }).catch(console.warn);
+  size.addEventListener("change", event => {
+    const percent = Number(size.value);
+    if (!event.isTrusted || !levels.includes(percent)) return;
+    const key = sizeKey();
+    sizes[key] = percent;
+    showSize();
+    chrome.storage.local.set({ [key]: percent }).catch(console.warn);
+  }, { signal });
+  signal.addEventListener("abort", () => player.style.removeProperty("--qs-cc-scale"), { once: true });
+
   const picker = element("label", "resolution");
   const quality = element("select", "quality");
   quality.setAttribute("aria-label", "Preview resolution");
@@ -100,10 +138,12 @@ function addPreviewControls(current, formatTime) {
   }, { signal });
   function syncOptions() {
     signalPlayer(captions, "captions");
+    if (size.disabled !== captions.disabled) size.disabled = captions.disabled;
     if (document.fullscreenElement === player) signalPlayer(quality, "quality");
   }
   player.addEventListener("fullscreenchange", () => {
     const expanded = document.fullscreenElement === player;
+    showSize();
     if (expanded) {
       tools.append(picker);
       bar.append(skips);
@@ -132,7 +172,8 @@ function addPreviewControls(current, formatTime) {
   let mutedByUser = false;
   const clock = (seconds) => formatTime(Math.floor(seconds));
   function renderTime(value, total) {
-    const text = clock(value) + " / " + clock(total);
+    // Narrow tiles can wrap the duration onto a second line.
+    const text = clock(value) + " /\u00a0" + clock(total);
     if (time.textContent !== text) time.textContent = text;
     seek.setAttribute("aria-valuetext", text);
     paint(seek);
