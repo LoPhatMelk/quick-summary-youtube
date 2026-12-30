@@ -30,6 +30,9 @@ function addPreviewControls(current, formatTime) {
   const seek = range("seek", "Seek in preview");
   const tip = element("span", "time-tooltip");
   tip.setAttribute("aria-hidden", "true");
+  const frame = element("span", "seek-frame");
+  const stamp = element("span", "seek-time");
+  tip.append(frame, stamp);
   const mute = element("button", "mute");
   mute.type = "button";
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -127,9 +130,9 @@ function addPreviewControls(current, formatTime) {
   quality.disabled = true;
   quality.add(new Option("Auto", "auto"));
   picker.append(quality);
-  const signalPlayer = (control, name, change = false) => {
+  const signalPlayer = (control, name, detail = false) => {
     control.dispatchEvent(new CustomEvent("quick-summary-preview-" + name, {
-      bubbles: true, detail: change
+      bubbles: true, detail
     }));
   };
   captions.addEventListener("click", () => signalPlayer(captions, "captions", true), { signal });
@@ -234,14 +237,18 @@ function addPreviewControls(current, formatTime) {
     }
   }
 
-  seek.addEventListener("pointermove", (event) => {
+  function showTime(event) {
     if (seek.disabled) return;
     const r = seek.getBoundingClientRect();
     const diameter = parseFloat(getComputedStyle(seek).getPropertyValue("--qs-thumb")) || 12;
     const fraction = Math.max(0, Math.min(1, (event.clientX - r.left - diameter / 2) / Math.max(1, r.width - diameter)));
-    tip.textContent = clock(Number(seek.min) + fraction * (Number(seek.max) - Number(seek.min)));
-    tip.style.left = "clamp(46px, " + (100 * fraction) + "%, calc(100% - 46px))";
-  }, { signal });
+    const seconds = Number(seek.min) + fraction * (Number(seek.max) - Number(seek.min));
+    stamp.textContent = clock(seconds);
+    tip.style.setProperty("--qs-at", 100 * fraction + "%");
+    signalPlayer(frame, "frame", seconds);
+  }
+  seek.addEventListener("pointerenter", showTime, { signal });
+  seek.addEventListener("pointermove", showTime, { signal });
   seek.addEventListener("input", () => {
     scrubbing = true;
     renderTime(seek.valueAsNumber, Number(seek.max));

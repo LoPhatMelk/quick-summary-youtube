@@ -1,6 +1,6 @@
 # Privacy Policy for Quick Summary for YouTube
 
-Updated December 29, 2026.
+Updated December 30, 2026.
 
 ## Information the extension uses
 
@@ -24,7 +24,7 @@ Starting with version 1.2.0, **Fact Check** identifies statements and suggests s
 
 Starting with version 1.2.2, Quick Summary stores your chosen caption sizes for thumbnails and full screen in extension local storage in this Chrome profile. The settings stay on this device.
 
-When it needs captions for a recap or fact check, the extension opens a muted background YouTube tab to read available captions and closes the tab after the request. Your browser makes the YouTube requests needed to load or preview the selected video. Google's handling of activity on YouTube and Chrome is described in the [Google Privacy Policy](https://policies.google.com/privacy).
+When it needs captions for a recap or fact check, the extension opens a muted background YouTube tab to read available captions and closes the tab after the request. Your browser makes the YouTube requests needed to load or preview the selected video. Starting with version 1.2.3, hovering over the timeline can load a sheet of preview images from YouTube’s image servers. Quick Summary does not save your hover history. Google's handling of activity on YouTube and Chrome is described in the [Google Privacy Policy](https://policies.google.com/privacy).
 
 ## Optional source lookups
 

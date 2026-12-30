@@ -1,6 +1,6 @@
 # Quick Summary for YouTube
 
-Quick Summary plays YouTube videos and Shorts inside their thumbnails. Drag the timeline to skip around or adjust the volume beside the speaker. Right-click a thumbnail or playing preview to save it for later or request a caption-based recap and title match verdict in the Chrome side panel.
+Quick Summary plays YouTube videos and Shorts inside their thumbnails. Hover over the timeline to see the time and the nearest preview image YouTube provides. This works in a thumbnail or in full screen without moving playback. Drag the timeline to seek or adjust the volume beside the speaker. Right-click a thumbnail or playing preview to save it for later or request a caption-based recap and title match verdict in the Chrome side panel.
 
 Click **CC** beside the volume slider in the thumbnail or at the top right in full screen. Captions start off for each new preview. Your choice carries over when you expand the video. Use **Aa** next to **CC** to set the caption size from 75% to 200%. Quick Summary remembers your choices separately in this Chrome profile. Tiles start at 150% and full screen starts at 100%.
 

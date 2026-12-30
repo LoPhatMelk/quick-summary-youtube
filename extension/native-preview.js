@@ -92,6 +92,73 @@
     if (media.muted) media.muted = false;
   });
 
+  // YouTube maps seconds to an index, then the index to a cell in an image
+  // sheet. The final sheet may have fewer rows or columns than the others.
+  function storyboardCell(preview, seconds) {
+    const player = preview.querySelector("#inline-preview-player");
+    if (!player || player.matches(".ad-showing, .ad-interrupting")) return;
+    const levels = player.getNumberOfStoryboardLevels?.();
+    if (!Number.isInteger(levels) || levels < 1) return;
+    const level = levels - 1;
+    const index = player.getStoryboardFrameIndex?.(seconds, level);
+    if (!Number.isInteger(index) || index < 0) return;
+    const cell = player.getStoryboardFrame?.(index, level);
+    if (!cell) return;
+    const { width, height, columns, rows, column, row } = cell;
+    if (![width, height, columns, rows, column, row].every(Number.isInteger) ||
+        width < columns || height < rows || column < 0 || column >= columns ||
+        row < 0 || row >= rows) return;
+    const url = new URL(cell.url);
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".ytimg.com") ||
+        !url.pathname.startsWith("/sb/" + player.getVideoData()?.video_id + "/")) return;
+    return cell;
+  }
+
+  // Load only the hovered sheet. A slow response can reveal only its own
+  // image, never overwrite a newer hover or restart the active video.
+  const sheets = new WeakMap();
+  document.addEventListener("quick-summary-preview-frame", (event) => {
+    const slot = event.target;
+    if (!pinnedRenderer || !(slot instanceof HTMLSpanElement) ||
+        !slot.matches(".quick-summary-seek-frame") || !Number.isFinite(event.detail)) return;
+    const preview = slot.closest("ytd-video-preview[data-quick-summary-next]");
+    if (!preview) return;
+    let cell;
+    try { cell = storyboardCell(preview, event.detail); }
+    catch { /* No usable storyboard. Keep showing the time. */ }
+    let sheet = sheets.get(slot);
+    if (!cell || sheet?.url !== cell.url) {
+      clearTimeout(sheet?.timer);
+      if (!cell) {
+        if (sheet) {
+          slot.replaceChildren();
+          sheets.delete(slot);
+        }
+        return;
+      }
+      const image = new Image();
+      image.alt = "";
+      image.referrerPolicy = "no-referrer";
+      image.addEventListener("load", () => image.classList.add("ready"), { once: true });
+      slot.replaceChildren(image);
+      const { columns, rows, width, height, url } = cell;
+      const aspect = (width / columns) / (height / rows);
+      slot.style.aspectRatio = String(aspect);
+      slot.toggleAttribute("data-portrait", aspect < 1);
+      image.style.width = columns * 100 + "%";
+      image.style.height = rows * 100 + "%";
+      // Skip intermediate sheets when the pointer sweeps across a long video.
+      const timer = setTimeout(() => {
+        if (image.isConnected && slot.closest(".quick-summary-rail")?.matches(":hover")) image.src = url;
+        else sheets.delete(slot);
+      }, 55);
+      sheet = { image, timer, url };
+      sheets.set(slot, sheet);
+    }
+    sheet.image.style.left = -cell.column * 100 + "%";
+    sheet.image.style.top = -cell.row * 100 + "%";
+  });
+
   document.addEventListener("quick-summary-preview-captions", (event) => {
     const button = event.target;
     if (!pinnedRenderer || !(button instanceof HTMLButtonElement) || !button.matches(".quick-summary-cc")) return;
