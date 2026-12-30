@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Quick Summary for YouTube",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "Preview YouTube videos and Shorts, get quick recaps and check claims against linked sources.",
   "minimum_chrome_version": "138",
   "permissions": ["contextMenus", "scripting", "sidePanel", "storage"],

@@ -165,6 +165,8 @@
     }
   });
   new MutationObserver(() => {
+    // A feed refresh can replace the playing card without a URL or scroll event.
+    if (preview && !preview.anchor.isConnected) closePreview();
     if (watched.size) scheduleWatchedMarks();
   }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
   refreshWatched().catch(console.warn);
@@ -231,7 +233,7 @@
     if (!current) return;
     preview = undefined;
     clearInterval(current.timer);
-    current.listeners?.abort();
+    current.listeners.abort();
     current.actions?.remove();
     current.anchor.removeAttribute(nextAttribute);
     current.player?.removeAttribute(nextAttribute);
@@ -424,8 +426,7 @@
       if (media.paused || media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) continue;
 
       const area = player.closest("ytd-video-preview-loader") ?? player.parentElement;
-      const listeners = new AbortController();
-      const { signal } = listeners;
+      const { signal } = current.listeners;
       const actions = document.createElement("div");
       actions.className = "quick-summary-preview-actions";
       const fullscreenButton = document.createElement("button");
@@ -448,7 +449,7 @@
         closePreview();
       }, { signal });
       actions.append(fullscreenButton, openVideo);
-      Object.assign(current, { player, media, area, listeners, actions });
+      Object.assign(current, { player, media, area, actions });
       player.append(actions);
 
       const soundReadyAt = performance.now() + 250;
@@ -508,8 +509,15 @@
     const card = thumbnailCard(anchor) ?? anchor;
     const url = new URL(anchor.href);
     const short = url.origin === location.origin && url.pathname.startsWith("/shorts/");
-    const current = { anchor, id, card, short, title: thumbnailTitle(anchor) };
+    const listeners = new AbortController();
+    const current = { anchor, id, card, short, title: thumbnailTitle(anchor), listeners };
     preview = current;
+    // YouTube can navigate to the same URL. Release the player before it
+    // replaces the feed, even when the first frame is still loading.
+    // A tab switch only changes focus or visibility and should keep playing.
+    for (const type of ["yt-navigate-start", "beforeunload", "pagehide"]) {
+      window.addEventListener(type, closePreview, { capture: true, passive: true, signal: listeners.signal });
+    }
     const requestPlayer = () => !anchor.dispatchEvent(new Event("quick-summary-play-thumbnail", {
       bubbles: true,
       cancelable: true
@@ -585,9 +593,6 @@
   for (const type of ["pointerout", "mouseout", "pointerleave", "mouseleave"]) {
     window.addEventListener(type, holdPreview, true);
   }
-  window.addEventListener("scroll", () => {
-    if (preview && !preview.anchor.isConnected) closePreview();
-  }, { passive: true, capture: true });
   window.addEventListener("popstate", resetForNavigation);
   document.addEventListener("yt-navigate-finish", resetForNavigation);
   document.addEventListener("keydown", (event) => {
